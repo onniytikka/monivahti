@@ -1,0 +1,18 @@
+# Example watches. Copy to watches.toml and run: python -m monivahti run watches.toml --dry-run
+
+# Tell me when Flask publishes a new release. "always" + Monivahti's de-duplication means:
+# notify once per distinct record, i.e. whenever the tag changes.
+[[watch]]
+name = "flask-release"
+source = { type = "http_json", url = "https://api.github.com/repos/pallets/flask/releases/latest" }
+extract = { type = "fields", fields = { tag = "tag_name", published = "published_at" } }
+condition = { type = "always" }
+actions = [{ type = "log" }]
+
+# A threshold: tell me once when the repo passes 75,000 stars.
+[[watch]]
+name = "flask-stars"
+source = { type = "http_json", url = "https://api.github.com/repos/pallets/flask" }
+extract = { type = "fields", fields = { stars = "stargazers_count" } }
+condition = { type = "compare", field = "stars", op = ">=", value = 75000 }
+actions = [{ type = "log" }]

@@ -1,0 +1,55 @@
+"""What the runner remembers: every run, and every event (a new record that met its condition).
+
+SQLAlchemy keeps this portable: SQLite on a laptop and in tests, PostgreSQL when deployed,
+chosen by the database URL.
+"""
+
+import hashlib
+import json
+from datetime import datetime
+
+from sqlalchemy import JSON, DateTime, String, Text, create_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Run(Base):
+    """One check of one watch, whatever happened."""
+
+    __tablename__ = "runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    watch: Mapped[str] = mapped_column(String(100), index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(20))  # new, seen, no_match or error
+    detail: Mapped[str] = mapped_column(Text, default="")
+
+
+class Event(Base):
+    """A record that met its watch's condition, stored once: its key is unique."""
+
+    __tablename__ = "events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    watch: Mapped[str] = mapped_column(String(100), index=True)
+    key: Mapped[str] = mapped_column(String(64), unique=True)
+    record: Mapped[dict] = mapped_column(JSON)
+    reason: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+def event_key(watch_name: str, record: dict) -> str:
+    """The same record from the same watch always gives the same key: SHA-256 of a canonical
+    JSON form (sorted keys), so field order in the source doesn't matter."""
+    canonical = json.dumps([watch_name, record], sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def connect(url: str, **engine_kwargs) -> sessionmaker:
+    """Create the tables if needed and return a session factory."""
+    engine = create_engine(url, **engine_kwargs)
+    Base.metadata.create_all(engine)
+    return sessionmaker(engine)
