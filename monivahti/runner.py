@@ -14,14 +14,20 @@ from monivahti.store import Event, Run, event_key
 @dataclass
 class Outcome:
     watch: str
-    status: str  # new, seen, no_match or error (dry runs: match instead of new/seen)
+    status: str  # new, seen, no_match, no_data or error (dry runs: match instead of new/seen)
     reason: str = ""
     record: dict | None = field(default=None)
+
+
+class NoData(Exception):
+    """The source has nothing yet (e.g. tomorrow's prices aren't published): not an error."""
 
 
 def check(watch: Watch, http) -> tuple[dict, bool, str]:
     """The pure part of a run: fetch, extract, evaluate. No storage, no actions."""
     data = get("source", watch.source["type"])(watch.source, http)
+    if data is None:
+        raise NoData("the source has no data yet")
     record = get("extract", watch.extract["type"])(data, watch.extract)
     matched, reason = get("condition", watch.condition["type"])(record, watch.condition)
     return record, matched, reason
@@ -46,6 +52,8 @@ def run_watch(watch: Watch, session: Session, http, now: datetime | None = None)
                 session.add(Event(watch=watch.name, key=key, record=record, reason=reason,
                                   created_at=started))  # fmt: skip
                 outcome = Outcome(watch.name, "new", reason, record)
+    except NoData as exc:
+        outcome = Outcome(watch.name, "no_data", str(exc))
     except Exception as exc:  # one broken watch must not stop the others; the run says why
         session.rollback()
         outcome = Outcome(watch.name, "error", f"{type(exc).__name__}: {exc}")
@@ -64,6 +72,8 @@ def dry_run(watch: Watch, http) -> Outcome:
     """What a run would see right now, without storing anything or running actions."""
     try:
         record, matched, reason = check(watch, http)
+    except NoData as exc:
+        return Outcome(watch.name, "no_data", str(exc))
     except Exception as exc:
         return Outcome(watch.name, "error", f"{type(exc).__name__}: {exc}")
     return Outcome(watch.name, "match" if matched else "no_match", reason, record)

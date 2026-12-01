@@ -24,7 +24,7 @@ class Run(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     watch: Mapped[str] = mapped_column(String(100), index=True)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    status: Mapped[str] = mapped_column(String(20))  # new, seen, no_match or error
+    status: Mapped[str] = mapped_column(String(20))  # new, seen, no_match, no_data or error
     detail: Mapped[str] = mapped_column(Text, default="")
 
 

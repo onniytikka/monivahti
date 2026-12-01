@@ -1,0 +1,14 @@
+# Cheap electricity tomorrow, from Sähkövahti (https://github.com/onniytikka/sahkovahti).
+# Start Sähkövahti first (docker compose up in its repo), then:
+#   python -m monivahti run watches/sahkovahti.toml
+#
+# Sähkövahti answers 404 until tomorrow's prices are published (around 14:00 Finnish time),
+# so 404 means "no data yet". Once they're in, the watch fires once per day if the cheapest
+# 3-hour stretch averages 5 c/kWh or less (VAT not included). Times in the record are UTC.
+
+[[watch]]
+name = "cheap-electricity-tomorrow"
+source = { type = "http_json", url = "http://localhost:8000/cheapest", tz = "Europe/Helsinki", empty_statuses = [404], query = { hours = 3, date = "{tomorrow}" } }
+extract = { type = "fields", fields = { date = "date", starts_at = "starts_at", ends_at = "ends_at", average_c_kwh = "average_c_kwh" } }
+condition = { type = "compare", field = "average_c_kwh", op = "<=", value = 5 }
+actions = [{ type = "log" }]

@@ -1,3 +1,5 @@
 # Runtime dependencies, pinned for reproducible installs.
 requests==2.32.3
 sqlalchemy==2.1.9
+# Windows has no system time zone database; zoneinfo reads this package there instead.
+tzdata>=2024.1; sys_platform == "win32"

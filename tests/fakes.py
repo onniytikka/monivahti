@@ -14,11 +14,14 @@ class FakeResponse:
 
 
 class FakeHttp:
-    """Answers get() with queued bodies, one per call, and remembers what was asked."""
+    """Answers get() with queued bodies, one per call, and remembers what was asked.
+    A queued (status, body) tuple answers with that status instead of the default."""
 
     def __init__(self, *bodies, status=200):
         self.bodies, self.status, self.calls = list(bodies), status, []
 
     def get(self, url, **kwargs):
         self.calls.append((url, kwargs))
-        return FakeResponse(self.bodies.pop(0), self.status)
+        item = self.bodies.pop(0)
+        status, body = item if isinstance(item, tuple) else (self.status, item)
+        return FakeResponse(body, status)
