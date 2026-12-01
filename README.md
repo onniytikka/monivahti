@@ -41,7 +41,13 @@ Built-in plugins so far:
 
 ## Run it
 
+Needs Python 3.11 or newer (it uses `tomllib` and `datetime.UTC`). On Windows, if pip says
+it can't find `sqlalchemy==2.1.9`, your Python is older: install a current one
+(`winget install Python.Python.3.13`) and create the virtual environment with it
+(`py -3.13 -m venv .venv`).
+
 ```bash
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
 cp watches.example.toml watches.toml
 python -m monivahti run watches.toml --dry-run   # see what each watch gets, store nothing
