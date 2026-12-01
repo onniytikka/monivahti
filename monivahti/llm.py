@@ -16,7 +16,7 @@ one is sent back to the model to fix (up to `retries` times), then the run fails
 
 Cost: the runner skips extraction when the source returned exactly what it did last time, so
 the model is only called when something changed. Text is cut to max_chars (default 8,000).
-The default model is Gemini 2.5 Flash-Lite (free tier, cheapest paid tier); set
+The default model is Gemini 3.5 Flash-Lite (Google's cheapest current model); set
 MONIVAHTI_LLM_MODEL to change it and GOOGLE_API_KEY (from Google AI Studio) for the key.
 """
 
@@ -32,7 +32,7 @@ from monivahti.plugins import plugin
 
 os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")  # keep the CLI's output to our own lines
 
-DEFAULT_MODEL = "google:gemini-2.5-flash-lite"  # "google:" = the Gemini API (AI Studio key)
+DEFAULT_MODEL = "google:gemini-3.5-flash-lite"  # "google:" = the Gemini API (AI Studio key)
 TYPES = {
     "string": str,
     "number": float,

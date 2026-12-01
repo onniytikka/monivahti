@@ -46,7 +46,7 @@ def evaluate(path: Path, extract=llm) -> dict:
         wrong = []
         for name in fields:
             fields[name][1] += 1
-            if same(case["expected"].get(name), got.get(name)):
+            if not error and same(case["expected"].get(name), got.get(name)):
                 fields[name][0] += 1
             else:
                 wrong.append(

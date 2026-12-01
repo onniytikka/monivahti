@@ -102,6 +102,23 @@ def test_evaluation_report(tmp_path):
     assert report["score"] == 0.75
 
 
+def test_a_failed_call_scores_zero_even_on_null_fields(tmp_path):
+    cases = tmp_path / "cases.toml"
+    cases.write_text(
+        'extract = { type = "llm", fields = { title = "string: name", price = "number?: eur" } }\n'
+        '[[case]]\nname = "b"\ntext = "B, free"\nexpected = { title = "B", price = "__null__" }\n',
+        encoding="utf-8",
+    )
+
+    def broken(data, params):
+        raise RuntimeError("model not found")
+
+    report = evaluate(cases, extract=broken)
+    assert report["fields"] == {"title": [0, 1], "price": [0, 1]}
+    assert report["failures"] == [("b", "RuntimeError: model not found")]
+    assert report["score"] == 0.0
+
+
 def test_the_shipped_evaluation_file_is_valid():
     from pathlib import Path
 

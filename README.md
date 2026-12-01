@@ -98,8 +98,9 @@ extract = { type = "llm", instructions = "The next upcoming event on this page."
 Types are `string`, `number`, `integer`, `boolean`, `date` and `list` (of strings); `?` makes
 a field optional. A bad spec fails when the watches file loads.
 
-- **Model**: Gemini 2.5 Flash-Lite through [Pydantic AI](https://ai.pydantic.dev), on Google's
-  free tier (cheapest paid price if you outgrow it). Set `GOOGLE_API_KEY`; set
+- **Model**: Gemini 3.5 Flash-Lite through [Pydantic AI](https://ai.pydantic.dev), on Google's
+  free tier. (2.5 Flash-Lite is closed to new API keys; `google:gemini-3.1-flash-lite` is a
+  fallback with a confirmed free tier.) Set `GOOGLE_API_KEY`; set
   `MONIVAHTI_LLM_MODEL` to use another model or provider. Free-tier content may be used by
   Google to improve its products, so watch public pages only.
 - **Cost**: the runner fingerprints what each source returned and skips extraction when it's
