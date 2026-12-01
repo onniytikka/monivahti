@@ -47,7 +47,7 @@ EXTRACT = 'extract = { type = "fields" }\n'
         (NAMED + EXTRACT, "a: source needs a table"),
         (
             NAMED + 'source = { type = "ftp" }\n' + EXTRACT,
-            "a: unknown source plugin 'ftp'; known: http_json",
+            "a: source: unknown source plugin 'ftp'; known: feed, http_json, web_page",
         ),
         (
             NAMED
@@ -85,7 +85,7 @@ def test_cli_run_stores_and_reports(tmp_path, capsys):
     out = capsys.readouterr().out.splitlines()
     assert out[0] == '[cheap] price 2 < 3: {"price": 2}'  # the log action
     assert 'cheap: new (price 2 < 3) {"price": 2}' in out
-    assert 'cheap: seen (price 2 < 3) {"price": 2}' in out  # second run: nothing new
+    assert "cheap: unchanged (the source returned the same data)" in out  # second run
 
 
 def test_cli_dry_run_and_error_exit_status(tmp_path, capsys):

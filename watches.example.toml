@@ -16,3 +16,21 @@ source = { type = "http_json", url = "https://api.github.com/repos/pallets/flask
 extract = { type = "fields", fields = { stars = "stargazers_count" } }
 condition = { type = "compare", field = "stars", op = ">=", value = 75000 }
 actions = [{ type = "log" }]
+
+# One record per feed entry: tell me about each new Flask release (GitHub publishes an Atom
+# feed of every repo's releases). Already-seen entries are "seen" and don't fire again.
+[[watch]]
+name = "flask-releases-feed"
+source = { type = "feed", url = "https://github.com/pallets/flask/releases.atom", max_items = 10 }
+extract = { type = "fields", each = "items", fields = { title = "title", link = "link" } }
+condition = { type = "always" }
+actions = [{ type = "log" }]
+
+# An LLM reads a web page and fills a schema (needs GOOGLE_API_KEY from Google AI Studio).
+# The model is only called when the page's text changed since the last run.
+[[watch]]
+name = "python-newest-release"
+source = { type = "web_page", url = "https://www.python.org/downloads/", max_chars = 6000 }
+extract = { type = "llm", instructions = "The newest stable Python release offered for download.", fields = { version = "string: version number, e.g. 3.14.1", released = "date?: its release date, if the page says" } }
+condition = { type = "always" }
+actions = [{ type = "log" }]

@@ -24,8 +24,12 @@ class Run(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     watch: Mapped[str] = mapped_column(String(100), index=True)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    status: Mapped[str] = mapped_column(String(20))  # new, seen, no_match, no_data or error
+    status: Mapped[str] = mapped_column(
+        String(20)
+    )  # new, seen, no_match, unchanged, no_data, error
     detail: Mapped[str] = mapped_column(Text, default="")
+    # Fingerprint of what the source returned; None when the run failed.
+    source_hash: Mapped[str | None] = mapped_column(String(64), default=None)
 
 
 class Event(Base):

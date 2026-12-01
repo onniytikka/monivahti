@@ -3,9 +3,8 @@ from datetime import UTC, datetime
 import pytest
 
 from monivahti import sources
-from monivahti.runner import run_watch
 from monivahti.sources import fill_dates, http_json
-from tests.fakes import FakeHttp
+from tests.fakes import FakeHttp, run_one
 
 LATE_EVENING = datetime(2026, 12, 1, 22, 30, tzinfo=UTC)  # already 2 December in Helsinki
 
@@ -47,5 +46,5 @@ def test_no_data_is_a_normal_run(session, make_watch):
     watch = make_watch(
         source={"type": "http_json", "url": "https://x.test", "empty_statuses": [404]}
     )
-    outcome = run_watch(watch, session, FakeHttp((404, {})))
+    outcome = run_one(watch, session, FakeHttp((404, {})))
     assert (outcome.status, outcome.reason) == ("no_data", "the source has no data yet")

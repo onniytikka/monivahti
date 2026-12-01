@@ -12,8 +12,7 @@ import pytest
 
 from monivahti import sources
 from monivahti.config import load_watches
-from monivahti.runner import run_watch
-from tests.fakes import FakeHttp
+from tests.fakes import FakeHttp, run_one
 
 WATCH = load_watches(Path(__file__).parent.parent / "watches" / "sahkovahti.toml")[0]
 
@@ -38,7 +37,7 @@ def clock(monkeypatch):  # 1 December, 16:00 in Helsinki: tomorrow's prices are 
 
 def test_asks_for_tomorrow_in_finnish_time(session):
     http = FakeHttp(cheapest(2.1))
-    run_watch(WATCH, session, http)
+    run_one(WATCH, session, http)
     url, kwargs = http.calls[0]
     assert url == "http://localhost:8000/cheapest"
     assert kwargs["params"] == {"hours": 3, "date": "2026-12-02"}
@@ -46,7 +45,7 @@ def test_asks_for_tomorrow_in_finnish_time(session):
 
 def test_cheap_day_fires_once(session):
     http = FakeHttp(cheapest(2.1), cheapest(2.1))
-    first, second = run_watch(WATCH, session, http), run_watch(WATCH, session, http)
+    first, second = run_one(WATCH, session, http), run_one(WATCH, session, http)
     assert (first.status, first.reason) == ("new", "average_c_kwh 2.1 <= 5")
     assert first.record == {
         "date": "2026-12-02",
@@ -54,18 +53,18 @@ def test_cheap_day_fires_once(session):
         "ends_at": "2026-12-02T04:00:00+00:00",
         "average_c_kwh": 2.1,
     }
-    assert second.status == "seen"
+    assert second.status == "unchanged"  # Sähkövahti answered exactly the same
 
 
 def test_expensive_day_does_not_fire(session):
-    assert run_watch(WATCH, session, FakeHttp(cheapest(9.8))).status == "no_match"
+    assert run_one(WATCH, session, FakeHttp(cheapest(9.8))).status == "no_match"
 
 
 def test_before_prices_are_published_there_is_no_data(session):
     error_body = {"error": "not enough prices stored for 2026-12-02"}
-    assert run_watch(WATCH, session, FakeHttp((404, error_body))).status == "no_data"
+    assert run_one(WATCH, session, FakeHttp((404, error_body))).status == "no_data"
 
 
 def test_bad_request_is_still_an_error(session):
-    outcome = run_watch(WATCH, session, FakeHttp((400, {"error": "hours must be ..."})))
+    outcome = run_one(WATCH, session, FakeHttp((400, {"error": "hours must be ..."})))
     assert outcome.status == "error"

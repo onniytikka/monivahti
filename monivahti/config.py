@@ -41,9 +41,11 @@ def parse_watch(raw: dict, index: int) -> Watch:
         if not isinstance(params, dict) or "type" not in params:
             raise ConfigError(f"{name}: {stage} needs a table with a type")
         try:
-            get(stage, params["type"])
-        except ValueError as exc:
-            raise ConfigError(f"{name}: {exc}") from None
+            fn = get(stage, params["type"])
+            if hasattr(fn, "validate"):  # a plugin may check its own params up front
+                fn.validate(params)
+        except (ValueError, KeyError) as exc:
+            raise ConfigError(f"{name}: {stage}: {exc}") from None
     actions = tuple(raw.get("actions", []))
     for action in actions:
         try:

@@ -1,3 +1,3 @@
 """Importing this module registers every built-in plugin (registration happens at import)."""
 
-from monivahti import actions, conditions, extractors, sources  # noqa: F401
+from monivahti import actions, conditions, extractors, llm, sources  # noqa: F401

@@ -4,6 +4,8 @@
 class FakeResponse:
     def __init__(self, body, status=200):
         self.body, self.status_code = body, status
+        self.text = body if isinstance(body, str) else ""  # web pages and feeds are text
+        self.content = self.text.encode()
 
     def raise_for_status(self):
         if self.status_code >= 400:
@@ -25,3 +27,11 @@ class FakeHttp:
         item = self.bodies.pop(0)
         status, body = item if isinstance(item, tuple) else (self.status, item)
         return FakeResponse(body, status)
+
+
+def run_one(watch, session, http):
+    """Run a watch that should produce exactly one outcome, and return it."""
+    from monivahti.runner import run_watch
+
+    (outcome,) = run_watch(watch, session, http)
+    return outcome

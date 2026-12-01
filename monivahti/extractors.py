@@ -33,7 +33,20 @@ def follow(data: Any, path: str) -> Any:
     return current
 
 
+def items_of(data: Any, params: dict) -> list:
+    """With `each = "path"`, the list at that path (at most max_items); each item becomes one
+    record. Without it, the whole data is one item."""
+    if "each" not in params:
+        return [data]
+    items = follow(data, params["each"])
+    if not isinstance(items, list):
+        raise ExtractError(f"each {params['each']!r}: expected a list, got {type(items).__name__}")
+    return items[: params.get("max_items", 20)]
+
+
 @plugin("extract", "fields")
-def fields(data: Any, params: dict) -> dict:
-    """Params: fields = {record name: dotted path}. Every path must exist."""
-    return {name: follow(data, path) for name, path in params["fields"].items()}
+def fields(data: Any, params: dict) -> list[dict]:
+    """Params: fields = {record name: dotted path}, every path must exist; optional each.
+    Returns a list of records, one per item."""
+    return [{name: follow(item, path) for name, path in params["fields"].items()}
+            for item in items_of(data, params)]  # fmt: skip

@@ -44,7 +44,7 @@ def main(argv: list[str] | None = None, http=None) -> int:
         http.headers["User-Agent"] = USER_AGENT  # polite, and some APIs (GitHub) require one
 
     if args.dry_run:
-        outcomes = [dry_run(w, http) for w in watches]
+        outcomes = [o for w in watches for o in dry_run(w, http)]
     else:
         with connect(args.db)() as session:
             outcomes = run_all(watches, session, http)

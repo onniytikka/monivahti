@@ -1,6 +1,11 @@
-"""Run watches: source -> extract -> condition -> (new record?) -> actions, and record it all."""
+"""Run watches: source -> (changed?) -> extract -> for each record: condition -> new? -> actions.
 
-from dataclasses import dataclass, field
+A run stores one Run row; each record that matches and is new also stores an Event.
+"""
+
+import hashlib
+import json
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -10,70 +15,121 @@ from monivahti.config import Watch
 from monivahti.plugins import get
 from monivahti.store import Event, Run, event_key
 
+# How a run is summarised when its records ended differently: the most important status wins.
+PRIORITY = ["error", "new", "seen", "no_match", "unchanged", "no_data"]
+
 
 @dataclass
 class Outcome:
     watch: str
-    status: str  # new, seen, no_match, no_data or error (dry runs: match instead of new/seen)
+    status: str  # new, seen, no_match, unchanged, no_data or error (dry runs: match, no_match)
     reason: str = ""
-    record: dict | None = field(default=None)
+    record: dict | None = None
 
 
 class NoData(Exception):
     """The source has nothing yet (e.g. tomorrow's prices aren't published): not an error."""
 
 
-def check(watch: Watch, http) -> tuple[dict, bool, str]:
-    """The pure part of a run: fetch, extract, evaluate. No storage, no actions."""
+def fetch(watch: Watch, http):
     data = get("source", watch.source["type"])(watch.source, http)
     if data is None:
         raise NoData("the source has no data yet")
-    record = get("extract", watch.extract["type"])(data, watch.extract)
-    matched, reason = get("condition", watch.condition["type"])(record, watch.condition)
-    return record, matched, reason
+    return data
 
 
-def run_watch(watch: Watch, session: Session, http, now: datetime | None = None) -> Outcome:
-    """Check one watch. A record that matches and hasn't been seen before runs the actions and
-    is stored as an event. Actions run before the event is stored: if one fails, nothing is
-    stored and the next run tries again, so a notification can repeat but is never lost."""
+def extract(watch: Watch, data) -> list[dict]:
+    """The extractor's records; a plugin may return one record or a list of them."""
+    records = get("extract", watch.extract["type"])(data, watch.extract)
+    return records if isinstance(records, list) else [records]
+
+
+def evaluate(watch: Watch, record: dict) -> tuple[bool, str]:
+    return get("condition", watch.condition["type"])(record, watch.condition)
+
+
+def source_hash(data) -> str:
+    """A fingerprint of what the source returned, to skip work when nothing changed."""
+    return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def summary(outcomes: list[Outcome]) -> tuple[str, str]:
+    """(status, detail) for the Run row: the top status, and the reason or the counts."""
+    if len(outcomes) == 1:
+        return outcomes[0].status, outcomes[0].reason
+    counts = {s: sum(o.status == s for o in outcomes) for s in PRIORITY}
+    status = next(s for s in PRIORITY if counts[s])
+    return status, ", ".join(f"{n} {s}" for s, n in counts.items() if n)
+
+
+def run_watch(watch: Watch, session: Session, http, now: datetime | None = None) -> list[Outcome]:
+    """Check one watch. Each record that matches and hasn't been seen before runs the actions and
+    is stored as an event. Actions run before the event is stored: if one fails, nothing of this
+    run is stored and the next run tries again, so a notification can repeat but is never lost.
+
+    If the source returns exactly what it did at the last run that didn't fail, extraction is
+    skipped ("unchanged"): no new record is possible, and an LLM extractor isn't called."""
     started = now or datetime.now(UTC)
+    fingerprint = None
     try:
-        record, matched, reason = check(watch, http)
-        if not matched:
-            outcome = Outcome(watch.name, "no_match", reason, record)
+        data = fetch(watch, http)
+        fingerprint = source_hash(data)
+        last = session.scalars(
+            select(Run).where(Run.watch == watch.name).order_by(Run.id.desc()).limit(1)
+        ).first()
+        if last is not None and last.source_hash == fingerprint and last.status != "error":
+            outcomes = [Outcome(watch.name, "unchanged", "the source returned the same data")]
         else:
-            key = event_key(watch.name, record)
-            if session.scalar(select(Event.id).where(Event.key == key)) is not None:
-                outcome = Outcome(watch.name, "seen", reason, record)
-            else:
-                for action in watch.actions:
-                    get("action", action["type"])(watch, record, reason, action)
-                session.add(Event(watch=watch.name, key=key, record=record, reason=reason,
-                                  created_at=started))  # fmt: skip
-                outcome = Outcome(watch.name, "new", reason, record)
+            outcomes = [handle(watch, record, session, started) for record in extract(watch, data)]
+            outcomes = outcomes or [Outcome(watch.name, "no_match", "nothing to extract")]
     except NoData as exc:
-        outcome = Outcome(watch.name, "no_data", str(exc))
+        outcomes = [Outcome(watch.name, "no_data", str(exc))]
     except Exception as exc:  # one broken watch must not stop the others; the run says why
         session.rollback()
-        outcome = Outcome(watch.name, "error", f"{type(exc).__name__}: {exc}")
+        fingerprint = None  # a failed run never lets the next one skip as "unchanged"
+        outcomes = [Outcome(watch.name, "error", f"{type(exc).__name__}: {exc}")]
+    status, detail = summary(outcomes)
     session.add(
-        Run(watch=watch.name, started_at=started, status=outcome.status, detail=outcome.reason)
+        Run(
+            watch=watch.name,
+            started_at=started,
+            status=status,
+            detail=detail,
+            source_hash=fingerprint,
+        )
     )
     session.commit()
-    return outcome
+    return outcomes
+
+
+def handle(watch: Watch, record: dict, session: Session, started: datetime) -> Outcome:
+    """One record: condition, de-duplication, actions, event."""
+    matched, reason = evaluate(watch, record)
+    if not matched:
+        return Outcome(watch.name, "no_match", reason, record)
+    key = event_key(watch.name, record)
+    stored = session.scalar(select(Event.id).where(Event.key == key)) is not None
+    in_this_run = any(isinstance(e, Event) and e.key == key for e in session.new)
+    if stored or in_this_run:  # the same record twice in one feed counts once
+        return Outcome(watch.name, "seen", reason, record)
+    for action in watch.actions:
+        get("action", action["type"])(watch, record, reason, action)
+    session.add(Event(watch=watch.name, key=key, record=record, reason=reason, created_at=started))
+    return Outcome(watch.name, "new", reason, record)
 
 
 def run_all(watches: list[Watch], session: Session, http) -> list[Outcome]:
-    return [run_watch(w, session, http) for w in watches]
+    return [o for w in watches for o in run_watch(w, session, http)]
 
 
-def dry_run(watch: Watch, http) -> Outcome:
+def dry_run(watch: Watch, http) -> list[Outcome]:
     """What a run would see right now, without storing anything or running actions."""
     try:
-        record, matched, reason = check(watch, http)
+        records = extract(watch, fetch(watch, http))
+        results = [(record, *evaluate(watch, record)) for record in records]
     except NoData as exc:
-        return Outcome(watch.name, "no_data", str(exc))
+        return [Outcome(watch.name, "no_data", str(exc))]
     except Exception as exc:
-        return Outcome(watch.name, "error", f"{type(exc).__name__}: {exc}")
-    return Outcome(watch.name, "match" if matched else "no_match", reason, record)
+        return [Outcome(watch.name, "error", f"{type(exc).__name__}: {exc}")]
+    outcomes = [Outcome(watch.name, "match" if m else "no_match", why, r) for r, m, why in results]
+    return outcomes or [Outcome(watch.name, "no_match", "nothing to extract")]

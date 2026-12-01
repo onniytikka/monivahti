@@ -29,10 +29,15 @@ def test_follow_explains_what_is_wrong(path, message):
 
 
 def test_fields_builds_a_flat_record():
-    assert fields(DATA, {"fields": {"now": "data.0.price", "count": "meta.n"}}) == {
-        "now": 2.5,
-        "count": 2,
-    }
+    params = {"fields": {"now": "data.0.price", "count": "meta.n"}}
+    assert fields(DATA, params) == [{"now": 2.5, "count": 2}]
+
+
+def test_fields_each_makes_one_record_per_item():
+    params = {"each": "data", "fields": {"price": "price"}, "max_items": 5}
+    assert fields(DATA, params) == [{"price": 2.5}, {"price": 4.0}]
+    with pytest.raises(ExtractError, match="expected a list, got dict"):
+        fields(DATA, {"each": "meta", "fields": {}})
 
 
 def test_always_matches():

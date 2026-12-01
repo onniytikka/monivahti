@@ -31,7 +31,10 @@ Built-in plugins so far:
 | Stage | Plugin | Does |
 |---|---|---|
 | source | `http_json` | GET a URL, parse JSON. `{today}`/`{tomorrow}` in the URL or query are filled in time zone `tz`; statuses listed in `empty_statuses` mean "no data yet"; other HTTP errors are errors |
-| extract | `fields` | `{name = "dotted.path.0.to.value"}` → a flat record |
+| source | `web_page` | GET an HTML page; keep its title and readable text (no scripts, styles or comments), up to `max_chars` |
+| source | `feed` | RSS 2.0 or Atom: `{title, items: [{title, link, id, published, summary}]}`; parsed with defusedxml |
+| extract | `fields` | `{name = "dotted.path.0.to.value"}` → a flat record; with `each = "items"`, one record per item |
+| extract | `llm` | an LLM fills fields you define (`"number?: ticket price in euros"`); validated by Pydantic |
 | condition | `always` | every record matters: with de-duplication, "tell me when it changes" |
 | condition | `compare` | `field`, `op` (`<` `<=` `>` `>=` `==` `!=`), `value` |
 | action | `log` | print the match |
@@ -74,6 +77,36 @@ cheap-electricity-tomorrow: seen (average_c_kwh 1.5 <= 5) {...}
 `tests/test_sahkovahti_watch.py` pins the shape of Sähkövahti's response that this watch relies
 on: a consumer-side contract test, so a change on one side shows up as a failing test here.
 
+## The LLM extractor
+
+For pages and feeds whose facts aren't in fixed places, `llm` asks a language model to fill a
+schema you write in the watch:
+
+```toml
+extract = { type = "llm", instructions = "The next upcoming event on this page.", fields = {
+    title = "string: the event's name",
+    date = "date: the day it happens",
+    price_eur = "number?: ticket price in euros; null if free or not stated" } }
+```
+
+Types are `string`, `number`, `integer`, `boolean`, `date` and `list` (of strings); `?` makes
+a field optional. A bad spec fails when the watches file loads.
+
+- **Model**: Gemini 2.5 Flash-Lite through [Pydantic AI](https://ai.pydantic.dev), on Google's
+  free tier (cheapest paid price if you outgrow it). Set `GOOGLE_API_KEY`; set
+  `MONIVAHTI_LLM_MODEL` to use another model or provider. Free-tier content may be used by
+  Google to improve its products, so watch public pages only.
+- **Cost**: the runner fingerprints what each source returned and skips extraction when it's
+  identical to the last successful run (`unchanged`), so the model is called only when
+  something changed. Text is cut to `max_chars` (8,000 by default).
+- **Safety**: page text is untrusted. The model is told to treat it as data, and its only
+  output is the schema: it can't choose actions or change the watch. Every answer is
+  validated; an invalid one goes back to the model to fix (`retries`), then the run fails.
+- **Evaluation**: `python -m monivahti.evaluate evals/events.toml` runs the extractor on six
+  fictional pages with known answers (Finnish and English, free entry, a decimal comma, a
+  page with past and upcoming events, and one that tells the model to lie) and reports
+  accuracy per field. Run it after changing instructions, fields or the model.
+
 ## Design decisions
 
 - **Plugins are plain functions in a registry.** A new source or notification channel is
@@ -90,6 +123,10 @@ on: a consumer-side contract test, so a change on one side shows up as a failing
 - **Tests never touch the network.** Sources receive an HTTP client; tests pass a fake one.
 - **"No data yet" is not an error.** A source returns nothing until data exists (tomorrow's
   prices before 14:00); the run is recorded as `no_data` and the exit status stays 0.
+- **Unchanged sources are skipped.** Identical source data can't produce a new record, so the
+  run stops there (`unchanged`); a run that failed never counts as the baseline.
+- **Feeds are untrusted XML.** The standard library parser accepts entity-expansion tricks
+  ("billion laughs"); defusedxml refuses them.
 - **Dates are taken in the watch's time zone.** At 23:30 in Helsinki it is still the previous
   day in UTC; `tz = "Europe/Helsinki"` makes `{tomorrow}` mean the Finnish tomorrow.
 
@@ -97,7 +134,7 @@ on: a consumer-side contract test, so a change on one side shows up as a failing
 
 1. ✅ Core loop: JSON source, field extractor, comparison, de-duplicated events, CLI, tests
 2. ✅ First real watch: cheap-electricity alerts on [Sähkövahti](https://github.com/onniytikka/sahkovahti)'s `/cheapest`
-3. Web-page and feed sources; an LLM extractor that fills a validated schema (Gemini Flash-Lite)
+3. ✅ Web-page and feed sources; an LLM extractor that fills a validated schema, with an evaluation set
 4. React + TypeScript dashboard with dry runs; Playwright end-to-end tests
 5. Telegram notifications; scheduled runs on Azure (Container Apps job)
 
