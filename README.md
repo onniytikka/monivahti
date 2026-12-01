@@ -58,6 +58,34 @@ pytest
 `--db` or `DATABASE_URL` points at another database, e.g. PostgreSQL. The exit status is 1
 if any watch failed, so a scheduler's logs show it.
 
+## The dashboard
+
+A React + TypeScript page for writing watches. **Try it** fetches the source right now and
+shows what each stage produced: the raw data, the extracted records, and which records match
+and whether a real run would act on them or has already. A broken watch shows the stage where
+it stopped, so a wrong URL, a wrong field path and a wrong threshold look different.
+Saved watches are kept in the database, and `python -m monivahti run` without a file runs them.
+
+```bash
+cd web && npm ci && npm run build && cd ..
+python -m monivahti serve          # http://127.0.0.1:8000
+```
+
+For hot reload while changing the page: `python -m monivahti serve` in one terminal and
+`npm run dev` in `web/` in another (http://localhost:5173; it passes `/api` on to port 8000).
+
+- **API** (`monivahti/api.py`, FastAPI): saved watches, try, runs and events, all under
+  `/api`; interactive docs at `/api/docs`. The built page is served by the same process.
+- **Access**: Try makes the server fetch any URL and may call the LLM, so `serve` listens on
+  this computer only, and refuses any other address unless `MONIVAHTI_TOKEN` is set; with a
+  token, every `/api` call needs `Authorization: Bearer <token>`, and the page asks for it once.
+- **Renaming a watch starts a new history**: events are keyed by watch name and record, so a
+  renamed watch treats records it saw before as new.
+- **Tests**: `pytest` covers the API with FastAPI's test client. Playwright drives the built
+  page in Chromium against the real API and a fresh database, with only the internet faked
+  (`web/e2e/server.py`): `cd web && npm run build && npx playwright test`
+  (first time: `npx playwright install chromium`).
+
 ## Example: cheap electricity tomorrow (with Sähkövahti)
 
 [`watches/sahkovahti.toml`](watches/sahkovahti.toml) asks [Sähkövahti](https://github.com/onniytikka/sahkovahti)
@@ -142,7 +170,7 @@ a field optional. A bad spec fails when the watches file loads.
 1. ✅ Core loop: JSON source, field extractor, comparison, de-duplicated events, CLI, tests
 2. ✅ First real watch: cheap-electricity alerts on [Sähkövahti](https://github.com/onniytikka/sahkovahti)'s `/cheapest`
 3. ✅ Web-page and feed sources; an LLM extractor that fills a validated schema, with an evaluation set
-4. React + TypeScript dashboard with dry runs; Playwright end-to-end tests
+4. ✅ React + TypeScript dashboard: write, try and save watches; event history; Playwright end-to-end tests
 5. Telegram notifications; scheduled runs on Azure (Container Apps job)
 
 ## License
