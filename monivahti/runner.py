@@ -133,3 +133,47 @@ def dry_run(watch: Watch, http) -> list[Outcome]:
         return [Outcome(watch.name, "error", f"{type(exc).__name__}: {exc}")]
     outcomes = [Outcome(watch.name, "match" if m else "no_match", why, r) for r, m, why in results]
     return outcomes or [Outcome(watch.name, "no_match", "nothing to extract")]
+
+
+PREVIEW_CHARS = 5000
+
+
+def preview(data) -> str:
+    """What the source returned, as text a person can read, cut to PREVIEW_CHARS."""
+    text = data if isinstance(data, str) else json.dumps(data, indent=2, ensure_ascii=False)
+    if len(text) > PREVIEW_CHARS:
+        text = text[:PREVIEW_CHARS] + f"\n… ({len(text) - PREVIEW_CHARS:,} more characters)"
+    return text
+
+
+def trace(watch: Watch, http, session: Session | None = None) -> dict:
+    """A dry run that keeps what each stage produced, for the dashboard's "Try it":
+
+        {"source": text | None, "records": [...], "checks": [{record, matched, reason, seen}],
+         "status": "ok" | "no_data" | "error", "stage": where it stopped, "error": message}
+
+    Like dry_run it stores nothing and runs no actions. With a session, each matching record
+    says whether it's already an event ("seen"), i.e. whether a real run would act on it."""
+    result = {"source": None, "records": [], "checks": [], "status": "ok", "stage": None,
+              "error": ""}  # fmt: skip
+    stage = "source"
+    try:
+        data = fetch(watch, http)
+        result["source"] = preview(data)
+        stage = "extract"
+        result["records"] = extract(watch, data)
+        stage = "condition"
+        for record in result["records"]:
+            matched, reason = evaluate(watch, record)
+            seen = None
+            if matched and session is not None:
+                key = event_key(watch.name, record)
+                seen = session.scalar(select(Event.id).where(Event.key == key)) is not None
+            result["checks"].append(
+                {"record": record, "matched": matched, "reason": reason, "seen": seen}
+            )
+    except NoData as exc:
+        result.update(status="no_data", stage=stage, error=str(exc))
+    except Exception as exc:
+        result.update(status="error", stage=stage, error=f"{type(exc).__name__}: {exc}")
+    return result

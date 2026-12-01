@@ -14,8 +14,11 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from sqlalchemy import select
+
 from monivahti import builtin_plugins  # noqa: F401  (fills the registry used below)
 from monivahti.plugins import get
+from monivahti.store import SavedWatch
 
 
 @dataclass(frozen=True)
@@ -58,7 +61,26 @@ def parse_watch(raw: dict, index: int) -> Watch:
 def load_watches(path: Path) -> list[Watch]:
     with open(path, "rb") as f:  # tomllib reads bytes, so the file's encoding is always UTF-8
         data = tomllib.load(f)
-    watches = [parse_watch(raw, i) for i, raw in enumerate(data.get("watch", []))]
+    return unique([parse_watch(raw, i) for i, raw in enumerate(data.get("watch", []))])
+
+
+def parse_watch_text(text: str) -> Watch:
+    """One watch written in the dashboard: the keys of a [[watch]] table, without the header."""
+    try:
+        raw = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"not valid TOML: {exc}") from None
+    return parse_watch(raw, 0)
+
+
+def load_saved_watches(session) -> list[Watch]:
+    """The watches saved from the dashboard. One that no longer loads (a plugin was removed, say)
+    stops the run, like a bad watches file: better a loud failure than a silently skipped watch."""
+    saved = session.scalars(select(SavedWatch).order_by(SavedWatch.name))
+    return unique([parse_watch_text(s.toml) for s in saved])
+
+
+def unique(watches: list[Watch]) -> list[Watch]:
     names = [w.name for w in watches]
     duplicates = sorted({n for n in names if names.count(n) > 1})
     if duplicates:

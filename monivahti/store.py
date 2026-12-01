@@ -45,6 +45,18 @@ class Event(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class SavedWatch(Base):
+    """A watch created in the dashboard, kept as the TOML text the user wrote, so it reads back
+    exactly as typed (comments included). It is parsed and checked again whenever it's used."""
+
+    __tablename__ = "watches"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    toml: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 def event_key(watch_name: str, record: dict) -> str:
     """The same record from the same watch always gives the same key: SHA-256 of a canonical
     JSON form (sorted keys), so field order in the source doesn't matter."""
