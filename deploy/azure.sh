@@ -7,6 +7,7 @@
 #   bash deploy/azure.sh secrets   change the database URL, keys or tokens
 #   bash deploy/azure.sh run       start the job once now (instead of waiting for the schedule)
 #   bash deploy/azure.sh status    the dashboard's address and the job's latest runs
+#   bash deploy/azure.sh regions   the regions your subscription is allowed to use
 #
 # What it creates:
 #   - a Container Apps job that runs `python -m monivahti run` on SCHEDULE (UTC)
@@ -180,7 +181,13 @@ setup() {
   say "Resource group $RG in $LOCATION"
   # Azure for Students allows only some regions. If this fails with a policy error, rerun with
   # one it lists, e.g. LOCATION=swedencentral bash deploy/azure.sh setup
-  az group create --name "$RG" --location "$LOCATION" --output none
+  # A group only records a location; what's in it can be in other regions. So an existing
+  # group (from an earlier try in another region) is kept as it is.
+  if [[ $(az group exists --name "$RG") == true ]]; then
+    echo "  already there"
+  else
+    az group create --name "$RG" --location "$LOCATION" --output none
+  fi
 
   [[ -n $DATABASE_URL ]] || create_database
   build_secrets
@@ -272,8 +279,15 @@ status() {
     --query "[0:5].{started:properties.startTime, status:properties.status}" --output table
 }
 
+regions() {
+  # The regions this subscription may use. Azure for Students limits them with a policy.
+  az policy assignment list --query "[].parameters.listOfAllowedLocations.value" --output tsv |
+    tr '\t' '\n' | sort -u
+}
+
 case ${1:-} in
   setup) setup ;;
+  regions) regions ;;
   update) update ;;
   secrets) secrets ;;
   run) run_now ;;
