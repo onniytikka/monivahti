@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from monivahti import location
 from monivahti.config import Watch
 from monivahti.plugins import get
 from monivahti.store import Event, Run, event_key
@@ -32,7 +33,10 @@ class NoData(Exception):
 
 
 def fetch(watch: Watch, http):
-    data = get("source", watch.source["type"])(watch.source, http)
+    try:
+        data = get("source", watch.source["type"])(watch.source, http)
+    except location.NoLocation as exc:
+        raise NoData(str(exc)) from None
     if data is None:
         raise NoData("the source has no data yet")
     return data
@@ -63,9 +67,16 @@ def summary(outcomes: list[Outcome]) -> tuple[str, str]:
 
 
 def run_watch(watch: Watch, session: Session, http, now: datetime | None = None) -> list[Outcome]:
+    """Check one watch, with the user's last shared location for its {lat}/{lon} placeholders."""
+    with location.using(location.load(session)):
+        return check(watch, session, http, now)
+
+
+def check(watch: Watch, session: Session, http, now: datetime | None = None) -> list[Outcome]:
     """Check one watch. Each record that matches and hasn't been seen before runs the actions and
-    is stored as an event. Actions run before the event is stored: if one fails, nothing of this
-    run is stored and the next run tries again, so a notification can repeat but is never lost.
+    is stored as an event. Actions run before the event is stored: if one fails, that record's
+    event isn't stored and the next run tries it again, so a notification can repeat but is
+    never lost (at-least-once delivery).
 
     If the source returns exactly what it did at the last run that didn't fail, extraction is
     skipped ("unchanged"): no new record is possible, and an LLM extractor isn't called."""
@@ -127,7 +138,7 @@ def handle(
     matched, reason = evaluate(watch, record)
     if not matched:
         return Outcome(watch.name, "no_match", reason, record)
-    key = event_key(watch.name, record)
+    key = event_key(watch.name, record, watch.key)
     stored = session.scalar(select(Event.id).where(Event.key == key)) is not None
     in_this_run = any(isinstance(e, Event) and e.key == key for e in session.new)
     if stored or in_this_run:  # the same record twice in one feed counts once
@@ -172,6 +183,11 @@ def preview(data) -> str:
 
 
 def trace(watch: Watch, http, session: Session | None = None) -> dict:
+    with location.using(location.load(session) if session is not None else None):
+        return trace_stages(watch, http, session)
+
+
+def trace_stages(watch: Watch, http, session: Session | None = None) -> dict:
     """A dry run that keeps what each stage produced, for the dashboard's "Try it":
 
         {"source": text | None, "records": [...], "checks": [{record, matched, reason, seen}],
@@ -192,7 +208,7 @@ def trace(watch: Watch, http, session: Session | None = None) -> dict:
             matched, reason = evaluate(watch, record)
             seen = None
             if matched and session is not None:
-                key = event_key(watch.name, record)
+                key = event_key(watch.name, record, watch.key)
                 seen = session.scalar(select(Event.id).where(Event.key == key)) is not None
             result["checks"].append(
                 {"record": record, "matched": matched, "reason": reason, "seen": seen}

@@ -35,12 +35,14 @@ Built-in plugins so far:
 | source | `feed` | RSS 2.0 or Atom: `{title, items: [{title, link, id, published, summary}]}`; parsed with defusedxml |
 | extract | `fields` | `{name = "dotted.path.0.to.value"}` → a flat record; with `each = "items"`, one record per item |
 | extract | `llm` | an LLM fills fields you define (`"number?: ticket price in euros"`); validated by Pydantic |
+| extract | `weather_signals` | Open-Meteo daily data → weather worth a message (rain after a dry week, sharp changes, storms); thresholds adjustable |
 | condition | `always` | every record matters: with de-duplication, "tell me when it changes" |
 | condition | `compare` | `field`, `op` (`<` `<=` `>` `>=` `==` `!=`), `value` |
 | action | `log` | print the match |
 | action | `telegram` | send the match to Telegram (see below); `chat_id` optional |
 
-A watch with `quiet_start = true` stores what matches on its first run without acting, so a
+A watch's `key = ["field", ...]` makes only those fields decide whether a record is new (by
+default, all of them). A watch with `quiet_start = true` stores what matches on its first run without acting, so a
 new feed watch doesn't send a message for every old post.
 
 ## Run it
@@ -89,6 +91,22 @@ For hot reload while changing the page: `python -m monivahti serve` in one termi
   page in Chromium against the real API and a fresh database, with only the internet faked
   (`web/e2e/server.py`): `cd web && npm run build && npx playwright test`
   (first time: `npx playwright install chromium`).
+
+## Following you: watches that use your location
+
+Share your location with the Telegram bot (📎 → Location; live location works too) and
+watches can use `{lat}`, `{lon}`, `{place}` and `{country}` in their URL or query, like
+`{today}`. Each run first reads the bot's new messages and keeps the latest location from your
+chat (messages from any other chat are ignored), rounded to about 1 km. Only the latest is
+kept, no history. When you arrive in a new town the bot answers "📍 Following you in …". The
+dashboard shows where watches are looking.
+
+`watches/weather-here.toml` uses this for weather worth a message, from Open-Meteo (free,
+worldwide, no key): rain after a dry week, a sharp temperature change, heavy rain or snow,
+strong gusts, for today and the next two days. Its `key = ["signal", "date", "place"]` makes the
+same rain on the same day one message, however the forecast's millimetres change; moving to
+another town starts afresh. The place name comes from OpenStreetMap's Nominatim, asked once
+per move.
 
 ## Telegram
 

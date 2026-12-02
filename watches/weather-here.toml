@@ -1,0 +1,14 @@
+# Weather worth a message wherever you are: paste the keys below (without [[watch]]) into
+# the dashboard's editor, or run this file: python -m monivahti run watches/weather-here.toml
+# Needs your location: share it with the Telegram bot (📎 → Location).
+[[watch]]
+name = "weather-here"
+# The same rain on the same day is one message, however much the next forecast says.
+key = ["signal", "date", "place"]
+source = { type = "http_json", url = "https://api.open-meteo.com/v1/forecast", query = { latitude = "{lat}", longitude = "{lon}", daily = "temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_gusts_10m_max", past_days = 10, forecast_days = 3, timezone = "auto", wind_speed_unit = "ms" } }
+# Defaults: rain >= 2 mm after 7 days under 1 mm; max or min temperature changing 8 °C from
+# one day to the next; >= 20 mm rain; >= 10 cm snow; gusts >= 20 m/s. Change any of them
+# here, e.g. { type = "weather_signals", swing_c = 6 }.
+extract = { type = "weather_signals" }
+condition = { type = "always" }
+actions = [{ type = "telegram" }]

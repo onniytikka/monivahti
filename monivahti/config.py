@@ -31,6 +31,9 @@ class Watch:
     # On the first run, store what matches without acting: a new feed watch shouldn't send
     # twenty messages about old posts. Off by default ("cheap hours tomorrow" should alert).
     quiet_start: bool = False
+    # The record fields that identify an event; all of them if empty. Needed when a record
+    # carries values that change between runs (a forecast's amounts) but means the same thing.
+    key: tuple[str, ...] = ()
 
 
 class ConfigError(ValueError):
@@ -63,7 +66,10 @@ def parse_watch(raw: dict, index: int) -> Watch:
     quiet_start = raw.get("quiet_start", False)
     if not isinstance(quiet_start, bool):
         raise ConfigError(f"{name}: quiet_start must be true or false")
-    return Watch(name=name, actions=actions, quiet_start=quiet_start, **stages)
+    key = raw.get("key", [])
+    if not isinstance(key, list) or not all(isinstance(k, str) and k for k in key):
+        raise ConfigError(f"{name}: key must be a list of field names")
+    return Watch(name=name, actions=actions, quiet_start=quiet_start, key=tuple(key), **stages)
 
 
 def load_watches(path: Path) -> list[Watch]:

@@ -17,6 +17,7 @@ test('the watch list shows each watch with its last run and events', async ({ pa
   const row = page.getByRole('row', { name: /cheap-hours/ })
   await expect(row).toContainText('unchanged')
   await expect(row.getByRole('cell').last()).toHaveText('1')
+  await expect(page.getByLabel('Location')).toContainText('📍 Marbella, ES · shared')
 })
 
 test('write a watch, try it, save it', async ({ page }) => {

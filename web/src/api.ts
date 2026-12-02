@@ -25,6 +25,14 @@ export type WatchEvent = {
   created_at: string
 }
 
+export type Location = {
+  lat: number
+  lon: number
+  place: string
+  country: string
+  updated_at: string
+}
+
 export type Check = {
   record: Record<string, unknown>
   matched: boolean
@@ -105,6 +113,7 @@ export const api = {
     call<SavedWatch>('POST', '/api/watches', { toml, replaces }),
   remove: (name: string) => call<void>('DELETE', `/api/watches/${encodeURIComponent(name)}`),
   tryIt: (toml: string) => call<Trace>('POST', '/api/try', { toml }),
+  location: () => call<Location | null>('GET', '/api/location'),
   runs: (watch?: string) =>
     call<Run[]>('GET', `/api/runs?limit=20${watch ? `&watch=${encodeURIComponent(watch)}` : ''}`),
   events: (watch?: string) =>

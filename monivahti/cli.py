@@ -79,6 +79,7 @@ def main(argv: list[str] | None = None, http=None) -> int:
         outcomes = [o for w in watches for o in dry_run(w, http)]
     else:
         with sessions() as session:
+            follow_location(session, http)
             outcomes = run_all(watches, session, http)
     for o in outcomes:
         record = (
@@ -138,3 +139,17 @@ def telegram_setup(http) -> int:
         return 1
     print(f"Sent a test message. Now set TELEGRAM_CHAT_ID={chat_id}")
     return 0
+
+
+def follow_location(session, http) -> None:
+    """Before the watches: pick up a location the user shared with the bot. Only with Telegram
+    set up, and never fatal: the watches run with the last known location if this fails."""
+    if not (os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID")):
+        return
+    from monivahti.location import refresh_from_telegram
+
+    try:
+        print(refresh_from_telegram(session, http))
+    except Exception as exc:
+        session.rollback()
+        print(f"location: not updated ({type(exc).__name__}: {exc})")

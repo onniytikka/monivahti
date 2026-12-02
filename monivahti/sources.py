@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 from defusedxml import ElementTree
 
+from monivahti.location import fill
 from monivahti.plugins import plugin
 
 
@@ -38,9 +39,9 @@ def fill_dates(value: Any, tz: str) -> Any:
 def request(params: dict, http):
     """The shared GET for HTTP sources: the response, or None for an empty status."""
     tz = params.get("tz", "UTC")
-    query = {k: fill_dates(v, tz) for k, v in (params.get("query") or {}).items()}
+    query = {k: fill(fill_dates(v, tz)) for k, v in (params.get("query") or {}).items()}
     response = http.get(
-        fill_dates(params["url"], tz),
+        fill(fill_dates(params["url"], tz)),
         params=query or None,
         headers=params.get("headers"),
         timeout=params.get("timeout", 10),

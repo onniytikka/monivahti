@@ -57,9 +57,25 @@ class SavedWatch(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
-def event_key(watch_name: str, record: dict) -> str:
+class State(Base):
+    """Small named values the runner keeps between runs, such as where the user is now
+    (`location`) and how far the bot's messages have been read (`telegram_offset`)."""
+
+    __tablename__ = "state"
+
+    key: Mapped[str] = mapped_column(String(50), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+def event_key(watch_name: str, record: dict, fields: tuple[str, ...] = ()) -> str:
     """The same record from the same watch always gives the same key: SHA-256 of a canonical
-    JSON form (sorted keys), so field order in the source doesn't matter."""
+    JSON form (sorted keys), so field order in the source doesn't matter.
+
+    With `fields` (a watch's `key`), only those fields count: a forecast's "rain on Friday"
+    is the same event when the predicted millimetres change between runs."""
+    if fields:
+        record = {name: record.get(name) for name in fields}
     canonical = json.dumps([watch_name, record], sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(canonical.encode()).hexdigest()
 

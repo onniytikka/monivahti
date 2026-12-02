@@ -18,7 +18,7 @@ sys.path.insert(0, str(REPO))
 import uvicorn  # noqa: E402
 
 from monivahti.api import WEB_DIST, create_app  # noqa: E402
-from monivahti.store import Event, Run, SavedWatch, connect, event_key  # noqa: E402
+from monivahti.store import Event, Run, SavedWatch, State, connect, event_key  # noqa: E402
 
 PRICES = {
     "data": [
@@ -62,6 +62,13 @@ def seed(sessions):
     first = {"hour": "08:00", "price": 2.5}
     with sessions() as s:
         s.add(SavedWatch(name="cheap-hours", toml=SEEDED, updated_at=now))
+        s.add(
+            State(
+                key="location",
+                updated_at=now,
+                value={"lat": 36.51, "lon": -4.88, "place": "Marbella", "country": "ES"},
+            )
+        )
         s.add(Run(watch="cheap-hours", started_at=now - timedelta(hours=1), status="new",
                   detail="1 new, 1 no_match"))  # fmt: skip
         s.add(Run(watch="cheap-hours", started_at=now, status="unchanged",

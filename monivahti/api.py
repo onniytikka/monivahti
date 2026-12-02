@@ -11,6 +11,7 @@ Endpoints, all JSON under /api:
     POST   /api/try                     {"toml": "..."} -> what each stage produces right now
     GET    /api/runs?watch=&limit=      newest first
     GET    /api/events?watch=&limit=    newest first
+    GET    /api/location                where watches with {lat}/{lon} look now (or null)
 
 "Try" fetches whatever URL the watch names and may call the LLM, so anyone who can reach the API
 can make the server fetch things and spend the model quota. Locally it listens on 127.0.0.1
@@ -33,7 +34,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from monivahti.config import ConfigError, parse_watch_text
 from monivahti.runner import trace
-from monivahti.store import Event, Run, SavedWatch
+from monivahti.store import Event, Run, SavedWatch, State
 
 WEB_DIST = Path(__file__).resolve().parent.parent / "web" / "dist"
 
@@ -133,6 +134,13 @@ def create_app(
         # A plain def, not async: FastAPI runs it in a thread pool, so a slow source or model
         # call doesn't block other requests.
         return jsonable_encoder(trace(parse(body.toml), http, session))
+
+    @app.get("/api/location", dependencies=guarded)
+    def where(session: DB):
+        state = session.get(State, "location")
+        if state is None:
+            return None
+        return {**state.value, "updated_at": utc(state.updated_at)}
 
     @app.get("/api/runs", dependencies=guarded)
     def runs(

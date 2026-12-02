@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
-import { api, type SavedWatch } from './api'
+import { api, type Location, type SavedWatch } from './api'
 import { ErrorBox, StatusBadge, When } from './ui'
 
 export default function WatchList() {
   const [watches, setWatches] = useState<SavedWatch[] | null>(null)
   const [error, setError] = useState('')
+  const [here, setHere] = useState<Location | null | undefined>(undefined)
 
   useEffect(() => {
     api.watches().then(setWatches, (e: Error) => setError(e.message))
+    api.location().then(setHere, () => setHere(undefined))
   }, [])
 
   return (
@@ -18,6 +20,18 @@ export default function WatchList() {
           New watch
         </a>
       </div>
+      {here !== undefined && (
+        <p className="muted location" aria-label="Location">
+          {here ? (
+            <>
+              📍 {here.place}
+              {here.country && `, ${here.country}`} · shared <When iso={here.updated_at} />
+            </>
+          ) : (
+            '📍 No location yet: send your location to the Telegram bot, and watches using {lat} and {lon} follow you.'
+          )}
+        </p>
+      )}
       {error && <ErrorBox message={error} />}
       {watches === null && !error && <p className="muted">Loading…</p>}
       {watches?.length === 0 && (
