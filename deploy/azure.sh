@@ -138,9 +138,9 @@ create_database() {
       --yes --output none
   fi
   if ! az postgres flexible-server db show --resource-group "$RG" --server-name "$server" \
-    --database-name monivahti --output none 2>/dev/null; then
+    --name monivahti --output none 2>/dev/null; then
     az postgres flexible-server db create --resource-group "$RG" --server-name "$server" \
-      --database-name monivahti --output none
+      --name monivahti --output none
   fi
   DATABASE_URL="postgresql://$admin:$password@$server.postgres.database.azure.com:5432/monivahti?sslmode=require"
 }
