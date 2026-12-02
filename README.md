@@ -200,8 +200,20 @@ after that it costs money every month, so either move to Neon's free plan (a dif
    ```
    It asks for the Telegram token and chat ID, optionally the Gemini key, and a database URL
    (press Enter to create the Azure database), then prints the dashboard's address and its
-   access token (shown once). If Azure refuses the region, rerun with e.g.
-   `LOCATION=swedencentral bash deploy/azure.sh setup`.
+   access token (shown once).
+
+   Setup can be rerun after any failure; it reuses what exists. Things the first deploy ran
+   into, so you know what the messages mean:
+   - **"disallowed by Azure" / "location is restricted"**: Azure for Students allows a few
+     regions, and not every service in each. `bash deploy/azure.sh regions` lists yours; set
+     another with `LOCATION=...`, or put only the database elsewhere with `PG_LOCATION=...`.
+   - **"insufficient capacity"** or **"cannot create Container App Environments"**: that
+     region is full or at your limit; try the next one.
+   - **"already exists in location ..."**: a failed try reserved the name there; pick a new
+     database name with `PG_SERVER=...`.
+   - **"Job resources are not supported on express environments"**: Azure now makes an
+     "express" environment unless told otherwise, and express can't run jobs; the script
+     asks for `WorkloadProfiles` and replaces an express one it finds.
 
 **Later**: `bash deploy/azure.sh update` after pushing (once CI is green), `run` to run the
 job now, `status` for the address and recent runs, `secrets` to change a key. Watches are
@@ -239,7 +251,7 @@ address without a paid virtual network), with TLS and a random 31-character pass
 2. ✅ First real watch: cheap-electricity alerts on [Sähkövahti](https://github.com/onniytikka/sahkovahti)'s `/cheapest`
 3. ✅ Web-page and feed sources; an LLM extractor that fills a validated schema, with an evaluation set
 4. ✅ React + TypeScript dashboard: write, try and save watches; event history; Playwright end-to-end tests
-5. ✅ Telegram notifications; Azure Container Apps + Azure PostgreSQL deployment (script and image ready, first deploy pending)
+5. ✅ Telegram notifications; deployed on Azure Container Apps + Azure Database for PostgreSQL (Poland Central)
 
 ## License
 

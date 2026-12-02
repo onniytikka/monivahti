@@ -25,7 +25,9 @@
 set -euo pipefail
 
 RG=${RG:-monivahti}
-LOCATION=${LOCATION:-northeurope}
+# Poland Central: allowed for Azure for Students, and it had room for both the apps and the
+# database when this was first deployed (Sweden Central was full; see `regions`).
+LOCATION=${LOCATION:-polandcentral}
 # The database can live in another region than the apps, if LOCATION has no capacity for it.
 PG_LOCATION=${PG_LOCATION:-$LOCATION}
 ENVIRONMENT=${ENVIRONMENT:-monivahti-env}
@@ -107,7 +109,7 @@ build_secrets() {
 create_database() {
   # Server names are global (they become <name>.postgres.database.azure.com), so add a piece
   # of the subscription ID to make it yours.
-  local server=${PG_SERVER:-monivahti-db-$(az account show --query id --output tsv | cut -c1-8)}
+  local server=${PG_SERVER:-monivahti-pg-$(az account show --query id --output tsv | cut -c1-8)}
   local admin=monivahti password state
   # Azure wants three of: upper case, lower case, digits, symbols. Letters and digits only,
   # so the password needs no escaping in the URL.
