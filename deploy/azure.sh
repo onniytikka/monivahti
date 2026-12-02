@@ -8,13 +8,16 @@
 #   bash deploy/azure.sh run       start the job once now (instead of waiting for the schedule)
 #   bash deploy/azure.sh status    the dashboard's address and the job's latest runs
 #
-# What it creates (all on the Consumption plan, which has a monthly free grant):
+# What it creates:
 #   - a Container Apps job that runs `python -m monivahti run` on SCHEDULE (UTC)
 #   - a Container App serving the dashboard over HTTPS; it scales to zero when unused
-# The database is outside Azure (Neon); the image comes from ghcr.io, built by GitHub Actions.
+#     (both on the Consumption plan, which has a monthly free grant)
+#   - unless you give a DATABASE_URL: an Azure Database for PostgreSQL flexible server, size
+#     B1MS (free for 12 months for new Azure customers: 750 hours a month, 32 GB)
+# The image comes from ghcr.io, built by GitHub Actions.
 #
 # Secrets are asked for (input hidden) unless already set as environment variables:
-#   DATABASE_URL        Neon's connection string (postgresql://...?sslmode=require)
+#   DATABASE_URL        an existing database (e.g. Neon); Enter to create one in Azure
 #   TELEGRAM_BOT_TOKEN  from @BotFather;  TELEGRAM_CHAT_ID from `monivahti telegram-setup`
 #   GOOGLE_API_KEY      optional: only watches with the LLM extractor need it
 #   MONIVAHTI_TOKEN     the dashboard's access token; made up for you if empty
@@ -27,8 +30,8 @@ JOB=${JOB:-monivahti-run}
 APP=${APP:-monivahti-dashboard}
 REPO=${REPO:-onniytikka/monivahti}
 IMAGE=ghcr.io/$REPO
-# Every 15 minutes. Neon's free compute sleeps after 5 idle minutes; running more often than
-# every ~10 minutes would keep it awake around the clock and use up its monthly hours.
+# Every 15 minutes. (With Neon instead of Azure's database, don't go below ~10 minutes: Neon's
+# free compute sleeps after 5 idle minutes, and frequent runs would use up its monthly hours.)
 SCHEDULE=${SCHEDULE:-"*/15 * * * *"}
 
 say() { printf '\n== %s\n' "$*"; }
@@ -65,7 +68,7 @@ prompt() {
 }
 
 ask_secrets() {
-  prompt DATABASE_URL "DATABASE_URL (Neon connection string)" hidden
+  prompt DATABASE_URL "DATABASE_URL (Enter to create a PostgreSQL server in Azure)" hidden
   prompt TELEGRAM_BOT_TOKEN "TELEGRAM_BOT_TOKEN" hidden
   prompt TELEGRAM_CHAT_ID "TELEGRAM_CHAT_ID"
   prompt GOOGLE_API_KEY "GOOGLE_API_KEY (Enter to skip)" hidden
@@ -74,9 +77,12 @@ ask_secrets() {
     MONIVAHTI_TOKEN=$(openssl rand -hex 24)
     NEW_TOKEN=1
   fi
-  for name in DATABASE_URL TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
+  for name in TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
     [[ -n ${!name} ]] || { echo "$name is required"; exit 1; }
   done
+}
+
+build_secrets() {
   # Stored as Container Apps secrets; the containers see them as environment variables, and
   # they never appear in the app's configuration or in this script's output.
   SECRETS=("database-url=$DATABASE_URL" "telegram-bot-token=$TELEGRAM_BOT_TOKEN"
@@ -87,6 +93,28 @@ ask_secrets() {
     SECRETS+=("google-api-key=$GOOGLE_API_KEY")
     ENV_VARS+=("GOOGLE_API_KEY=secretref:google-api-key")
   fi
+}
+
+create_database() {
+  # Server names are global (they become <name>.postgres.database.azure.com), so add a piece
+  # of the subscription ID to make it yours.
+  local server=${PG_SERVER:-monivahti-db-$(az account show --query id --output tsv | cut -c1-8)}
+  local admin=monivahti password
+  # Azure wants three of: upper case, lower case, digits, symbols. Letters and digits only,
+  # so the password needs no escaping in the URL.
+  password="$(openssl rand -base64 30 | tr -dc 'A-Za-z0-9' | cut -c1-28)Aa1"
+  say "PostgreSQL flexible server $server (B1MS; this takes 5-10 minutes)"
+  # --public-access 0.0.0.0 lets in connections from Azure services only (the Container Apps
+  # have no fixed address without a paid virtual network); TLS is required and the password
+  # is random. Version 17, 32 GB, no high availability: the free size.
+  az postgres flexible-server create --resource-group "$RG" --name "$server" \
+    --location "$LOCATION" --tier Burstable --sku-name Standard_B1ms --storage-size 32 \
+    --version 17 --high-availability Disabled --backup-retention 7 \
+    --admin-user "$admin" --admin-password "$password" --public-access 0.0.0.0 \
+    --yes --output none
+  az postgres flexible-server db create --resource-group "$RG" --server-name "$server" \
+    --database-name monivahti --output none
+  DATABASE_URL="postgresql://$admin:$password@$server.postgres.database.azure.com:5432/monivahti?sslmode=require"
 }
 
 show_new_token() {
@@ -106,11 +134,15 @@ setup() {
   az extension add --name containerapp --upgrade --only-show-errors -y
   az provider register --namespace Microsoft.App --wait
   az provider register --namespace Microsoft.OperationalInsights --wait
+  az provider register --namespace Microsoft.DBforPostgreSQL --wait
 
   say "Resource group $RG in $LOCATION"
   # Azure for Students allows only some regions. If this fails with a policy error, rerun with
   # one it lists, e.g. LOCATION=swedencentral bash deploy/azure.sh setup
   az group create --name "$RG" --location "$LOCATION" --output none
+
+  [[ -n $DATABASE_URL ]] || create_database
+  build_secrets
 
   say "Container Apps environment (creates a Log Analytics workspace for the logs)"
   az containerapp env create --name "$ENVIRONMENT" --resource-group "$RG" \
@@ -150,6 +182,8 @@ update() {
 
 secrets() {
   ask_secrets
+  [[ -n $DATABASE_URL ]] || { echo "DATABASE_URL is required here (see the database's Connect page)"; exit 1; }
+  build_secrets
   say "Replacing the secrets of the job and the dashboard"
   az containerapp job secret set --name "$JOB" --resource-group "$RG" --secrets "${SECRETS[@]}" --output none
   az containerapp job update --name "$JOB" --resource-group "$RG" --set-env-vars "${ENV_VARS[@]}" --output none

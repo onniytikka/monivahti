@@ -8,7 +8,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # A real PostgreSQL for tests/test_postgres.py, as deployed (Neon runs PostgreSQL too).
+    # A real PostgreSQL for tests/test_postgres.py, the same major version as deployed (17).
     services:
       postgres:
         image: postgres:17

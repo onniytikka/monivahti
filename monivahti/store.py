@@ -76,9 +76,10 @@ def database_url(url: str) -> str:
 def connect(url: str, **engine_kwargs) -> sessionmaker:
     """Create the tables if needed and return a session factory.
 
-    pool_pre_ping checks a pooled connection before using it. A serverless database (Neon)
-    suspends when idle and drops its connections, and the dashboard keeps a pool between
-    requests; without the check, the first request after a pause would fail."""
+    pool_pre_ping checks a pooled connection before using it. The dashboard keeps a pool
+    between requests, and a hosted database can drop idle connections (a serverless one like
+    Neon suspends; Azure restarts for maintenance); without the check, the first request
+    after that would fail."""
     url = database_url(url)
     if not url.startswith("sqlite"):
         engine_kwargs.setdefault("pool_pre_ping", True)

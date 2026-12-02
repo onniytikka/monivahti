@@ -1,4 +1,4 @@
-"""The same store on real PostgreSQL, as deployed (Neon). Skipped unless
+"""The same store on real PostgreSQL, as deployed (Azure Database for PostgreSQL). Skipped unless
 MONIVAHTI_TEST_DATABASE_URL points at a disposable database; CI runs a PostgreSQL service.
 
     MONIVAHTI_TEST_DATABASE_URL=postgresql://postgres@localhost:5432/monivahti_test pytest

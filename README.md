@@ -166,49 +166,49 @@ a field optional. A bad spec fails when the watches file loads.
   page with past and upcoming events, and one that tells the model to lie) and reports
   accuracy per field. Run it after changing instructions, fields or the model.
 
-## Deploy (Azure + Neon)
+## Deploy (Azure)
 
 ```
 GitHub Actions ──► ghcr.io image ──► Azure Container Apps
                                      ├─ job: monivahti run, every 15 min ──┐
-                                     └─ dashboard (scales to zero) ────────┴─► Neon PostgreSQL
+                                     └─ dashboard (scales to zero) ────────┴─► Azure Database
+                                                                              for PostgreSQL
 ```
 
 One image does both: `MONIVAHTI_COMMAND=run` (the default) for the scheduled job, `serve` for
 the dashboard. CI builds it on every push, smoke-tests it (the job, the page, the token check)
 and publishes it to ghcr.io from main once all tests pass, PostgreSQL tests included.
 
-**Cost**: Container Apps' Consumption plan has a monthly free grant (180,000 vCPU-seconds,
-360,000 GiB-seconds, 2 million requests); a 0.25-vCPU job every 15 minutes uses roughly a
-tenth of it, and the dashboard costs nothing while nobody is looking at it. Neon's free plan
-gives each project 100 compute-hours a month and 1 GB; its compute sleeps after 5 idle
-minutes, so a run every 15 minutes keeps it awake about a third of the time.
+**Cost**, on Azure for Students: Container Apps' Consumption plan has a monthly free grant
+(180,000 vCPU-seconds, 360,000 GiB-seconds, 2 million requests); a 0.25-vCPU job every 15
+minutes uses roughly a tenth of it, and the dashboard costs nothing while nobody looks at it.
+The database (flexible server, B1MS, 32 GB) is free for 12 months for new Azure customers;
+after that it costs money every month, so either move to Neon's free plan (a different
+`DATABASE_URL`) or budget for it. Check Cost Management in the portal now and then.
 
-**First time** (about 20 minutes):
+**First time** (about 30 minutes, 10 of them waiting for the database):
 
-1. **Neon**: sign up at neon.com, create a project in an EU region (Frankfurt), and under the
-   compute's settings fix its size at 0.25 CU (min and max), so it can't burn the free hours.
-   Copy the connection string (`postgresql://...?sslmode=require`).
-2. **Image**: after CI's first run on main, make the package public once: GitHub → your
+1. **Image**: after CI's first run on main, make the package public once: GitHub → your
    profile → Packages → monivahti → Package settings → Change visibility → Public. (The repo
    is public anyway; this lets Azure pull without a password.)
-3. **Azure**: activate Azure for Students, open portal.azure.com, click the `>_` icon (Cloud
-   Shell, Bash) and run:
+2. **Azure**: activate Azure for Students, open portal.azure.com, click the `>_` icon at the
+   top (Cloud Shell; choose Bash, and "no storage account" is fine) and run:
 
    ```bash
    git clone https://github.com/onniytikka/monivahti && cd monivahti
    bash deploy/azure.sh setup
    ```
-   It asks for the Neon URL, the Telegram token and chat ID, and optionally the Gemini key,
-   then prints the dashboard's address and its access token (shown once).
+   It asks for the Telegram token and chat ID, optionally the Gemini key, and a database URL
+   (press Enter to create the Azure database), then prints the dashboard's address and its
+   access token (shown once). If Azure refuses the region, rerun with e.g.
+   `LOCATION=swedencentral bash deploy/azure.sh setup`.
 
 **Later**: `bash deploy/azure.sh update` after pushing (once CI is green), `run` to run the
 job now, `status` for the address and recent runs, `secrets` to change a key. Watches are
-created on the dashboard and saved in Neon; the job runs whatever is saved there.
+created on the dashboard and saved in the database; the job runs whatever is saved there.
 
-Why Neon rather than Azure Database for PostgreSQL: Azure's smallest server is free for a
-year and then costs more than everything else combined; Neon's free plan doesn't expire.
-Switching is a different `DATABASE_URL`.
+The database accepts connections from Azure services only (Container Apps have no fixed
+address without a paid virtual network), with TLS and a random 31-character password.
 
 ## Design decisions
 
@@ -239,7 +239,7 @@ Switching is a different `DATABASE_URL`.
 2. ✅ First real watch: cheap-electricity alerts on [Sähkövahti](https://github.com/onniytikka/sahkovahti)'s `/cheapest`
 3. ✅ Web-page and feed sources; an LLM extractor that fills a validated schema, with an evaluation set
 4. ✅ React + TypeScript dashboard: write, try and save watches; event history; Playwright end-to-end tests
-5. ✅ Telegram notifications; Azure Container Apps + Neon PostgreSQL deployment (script and image ready, first deploy pending)
+5. ✅ Telegram notifications; Azure Container Apps + Azure PostgreSQL deployment (script and image ready, first deploy pending)
 
 ## License
 
