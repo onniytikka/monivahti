@@ -28,6 +28,9 @@ class Watch:
     extract: dict
     condition: dict
     actions: tuple[dict, ...] = ()
+    # On the first run, store what matches without acting: a new feed watch shouldn't send
+    # twenty messages about old posts. Off by default ("cheap hours tomorrow" should alert).
+    quiet_start: bool = False
 
 
 class ConfigError(ValueError):
@@ -52,10 +55,15 @@ def parse_watch(raw: dict, index: int) -> Watch:
     actions = tuple(raw.get("actions", []))
     for action in actions:
         try:
-            get("action", action.get("type", ""))
+            fn = get("action", action.get("type", ""))
+            if hasattr(fn, "validate"):
+                fn.validate(action)
         except ValueError as exc:
             raise ConfigError(f"{name}: {exc}") from None
-    return Watch(name=name, actions=actions, **stages)
+    quiet_start = raw.get("quiet_start", False)
+    if not isinstance(quiet_start, bool):
+        raise ConfigError(f"{name}: quiet_start must be true or false")
+    return Watch(name=name, actions=actions, quiet_start=quiet_start, **stages)
 
 
 def load_watches(path: Path) -> list[Watch]:

@@ -2,11 +2,12 @@
 
     python -m monivahti run [watches.toml] [--dry-run] [--db URL]
     python -m monivahti serve [--db URL] [--port 8000]
+    python -m monivahti telegram-setup
 
 `run` checks the watches in the file, or, without a file, the watches saved from the dashboard.
 A scheduler (cron locally, an Azure Container Apps job later) runs it every few minutes; the
 exit status is 1 if any watch failed, so the scheduler's logs show it. `serve` starts the
-dashboard and its API.
+dashboard and its API. `telegram-setup` finds the chat your bot should write to.
 """
 
 import argparse
@@ -38,6 +39,9 @@ def main(argv: list[str] | None = None, http=None) -> int:
     serve = commands.add_parser("serve", help="start the dashboard and its API")
     serve.add_argument("--host", default="127.0.0.1", help="default: this computer only")
     serve.add_argument("--port", type=int, default=8000)
+    commands.add_parser(
+        "telegram-setup", help="find your chat ID (message your bot first) and send a test"
+    )
     for command in (run, serve):
         command.add_argument(
             "--db",
@@ -49,6 +53,8 @@ def main(argv: list[str] | None = None, http=None) -> int:
     if http is None:
         http = requests.Session()
         http.headers["User-Agent"] = USER_AGENT  # polite, and some APIs (GitHub) require one
+    if args.command == "telegram-setup":
+        return telegram_setup(http)
     sessions = connect(args.db)
     if args.command == "serve":
         return serve_dashboard(sessions, http, args.host, args.port)
@@ -89,4 +95,39 @@ def serve_dashboard(sessions, http, host: str, port: int) -> int:
     if not WEB_DIST.is_dir():
         print("monivahti: no built dashboard yet (cd web && npm ci && npm run build); API only")
     uvicorn.run(create_app(sessions, http, token=token), host=host, port=port)
+    return 0
+
+
+def telegram_setup(http) -> int:
+    """List the chats that have messaged the bot; with exactly one, send it a test message."""
+    from monivahti.actions import TelegramError, telegram_call, telegram_token
+
+    try:
+        token = telegram_token()
+        updates = telegram_call(http, "getUpdates", {}, token)["result"]
+    except TelegramError as exc:
+        print(f"monivahti: {exc}")
+        return 1
+    chats = {}
+    for update in updates:
+        message = update.get("message") or update.get("channel_post") or {}
+        chat = message.get("chat")
+        if chat:
+            chats[chat["id"]] = chat.get("title") or chat.get("first_name") or chat.get("type")
+    if not chats:
+        print("No messages yet: open your bot in Telegram, send it any message, run this again.")
+        return 1
+    for chat_id, name in chats.items():
+        print(f"{chat_id}\t{name}")
+    if len(chats) > 1:
+        print("Several chats: set TELEGRAM_CHAT_ID to the one Monivahti should use.")
+        return 0
+    (chat_id,) = chats
+    try:
+        telegram_call(http, "sendMessage", {"chat_id": chat_id, "text": "Monivahti is connected."},
+                      token)  # fmt: skip
+    except TelegramError as exc:
+        print(f"monivahti: {exc}")
+        return 1
+    print(f"Sent a test message. Now set TELEGRAM_CHAT_ID={chat_id}")
     return 0

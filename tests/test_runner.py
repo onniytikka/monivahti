@@ -10,7 +10,7 @@ FAIL = {"next": False}
 
 
 @plugin("action", "record")
-def record_action(watch, record, reason, params):
+def record_action(watch, record, reason, params, http=None):
     if FAIL["next"]:
         FAIL["next"] = False
         raise ConnectionError("notification service down")

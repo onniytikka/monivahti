@@ -38,6 +38,10 @@ Built-in plugins so far:
 | condition | `always` | every record matters: with de-duplication, "tell me when it changes" |
 | condition | `compare` | `field`, `op` (`<` `<=` `>` `>=` `==` `!=`), `value` |
 | action | `log` | print the match |
+| action | `telegram` | send the match to Telegram (see below); `chat_id` optional |
+
+A watch with `quiet_start = true` stores what matches on its first run without acting, so a
+new feed watch doesn't send a message for every old post.
 
 ## Run it
 
@@ -85,6 +89,26 @@ For hot reload while changing the page: `python -m monivahti serve` in one termi
   page in Chromium against the real API and a fresh database, with only the internet faked
   (`web/e2e/server.py`): `cd web && npm run build && npx playwright test`
   (first time: `npx playwright install chromium`).
+
+## Telegram
+
+1. In Telegram, message **@BotFather**, send `/newbot` and follow it; it gives you a token.
+2. Open your new bot and send it any message.
+3. Set the token and find your chat:
+
+   ```bash
+   export TELEGRAM_BOT_TOKEN=...          # Windows: set TELEGRAM_BOT_TOKEN=...
+   python -m monivahti telegram-setup     # prints your chat ID and sends a test message
+   export TELEGRAM_CHAT_ID=...            # the ID it printed
+   ```
+4. Add `actions = [{ type = "telegram" }]` to a watch.
+
+Messages are plain text (no Markdown), since record values come from outside and a stray `*`
+would make Telegram refuse the message. The token never goes in a watch file, and errors are
+written without it: the Bot API puts the token in the URL, and HTTP errors quote the URL.
+When Telegram says to slow down (429) the action waits as told and retries. A send that still
+fails is an error for that record only: its event isn't stored, so the next run sends it again,
+while records that were sent are never repeated.
 
 ## Example: cheap electricity tomorrow (with Sähkövahti)
 

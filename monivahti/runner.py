@@ -80,7 +80,11 @@ def run_watch(watch: Watch, session: Session, http, now: datetime | None = None)
         if last is not None and last.source_hash == fingerprint and last.status != "error":
             outcomes = [Outcome(watch.name, "unchanged", "the source returned the same data")]
         else:
-            outcomes = [handle(watch, record, session, started) for record in extract(watch, data)]
+            act = not (watch.quiet_start and first_run(watch, session))
+            outcomes = [
+                handle(watch, record, session, started, http, act)
+                for record in extract(watch, data)
+            ]
             outcomes = outcomes or [Outcome(watch.name, "no_match", "nothing to extract")]
     except NoData as exc:
         outcomes = [Outcome(watch.name, "no_data", str(exc))]
@@ -102,8 +106,24 @@ def run_watch(watch: Watch, session: Session, http, now: datetime | None = None)
     return outcomes
 
 
-def handle(watch: Watch, record: dict, session: Session, started: datetime) -> Outcome:
-    """One record: condition, de-duplication, actions, event."""
+def first_run(watch: Watch, session: Session) -> bool:
+    """No run of this watch has got past fetching and extracting yet."""
+    done = select(Run.id).where(Run.watch == watch.name, Run.status.not_in(["error", "no_data"]))
+    return session.scalar(done.limit(1)) is None
+
+
+def handle(
+    watch: Watch,
+    record: dict,
+    session: Session,
+    started: datetime,
+    http=None,
+    act: bool = True,
+) -> Outcome:
+    """One record: condition, de-duplication, actions, event.
+
+    A failing action makes only this record an error: its event isn't stored, so the next run
+    sends it again, while records whose actions worked are stored and never repeat."""
     matched, reason = evaluate(watch, record)
     if not matched:
         return Outcome(watch.name, "no_match", reason, record)
@@ -112,10 +132,15 @@ def handle(watch: Watch, record: dict, session: Session, started: datetime) -> O
     in_this_run = any(isinstance(e, Event) and e.key == key for e in session.new)
     if stored or in_this_run:  # the same record twice in one feed counts once
         return Outcome(watch.name, "seen", reason, record)
-    for action in watch.actions:
-        get("action", action["type"])(watch, record, reason, action)
+    for action in watch.actions if act else ():
+        try:
+            get("action", action["type"])(watch, record, reason, action, http)
+        except Exception as exc:
+            detail = f"{action['type']} action failed: {type(exc).__name__}: {exc}"
+            return Outcome(watch.name, "error", detail, record)
     session.add(Event(watch=watch.name, key=key, record=record, reason=reason, created_at=started))
-    return Outcome(watch.name, "new", reason, record)
+    detail = reason if act else f"{reason} (quiet start: not sent)"
+    return Outcome(watch.name, "new", detail, record)
 
 
 def run_all(watches: list[Watch], session: Session, http) -> list[Outcome]:
