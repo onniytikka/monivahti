@@ -64,8 +64,24 @@ def event_key(watch_name: str, record: dict) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+def database_url(url: str) -> str:
+    """Hosted PostgreSQL (Neon, Azure) hands out postgresql://... URLs, which SQLAlchemy would
+    open with psycopg2; this project uses psycopg 3, so say so in the URL."""
+    for prefix in ("postgresql://", "postgres://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url.removeprefix(prefix)
+    return url
+
+
 def connect(url: str, **engine_kwargs) -> sessionmaker:
-    """Create the tables if needed and return a session factory."""
+    """Create the tables if needed and return a session factory.
+
+    pool_pre_ping checks a pooled connection before using it. A serverless database (Neon)
+    suspends when idle and drops its connections, and the dashboard keeps a pool between
+    requests; without the check, the first request after a pause would fail."""
+    url = database_url(url)
+    if not url.startswith("sqlite"):
+        engine_kwargs.setdefault("pool_pre_ping", True)
     engine = create_engine(url, **engine_kwargs)
     Base.metadata.create_all(engine)
     return sessionmaker(engine)

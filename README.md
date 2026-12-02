@@ -166,6 +166,50 @@ a field optional. A bad spec fails when the watches file loads.
   page with past and upcoming events, and one that tells the model to lie) and reports
   accuracy per field. Run it after changing instructions, fields or the model.
 
+## Deploy (Azure + Neon)
+
+```
+GitHub Actions ──► ghcr.io image ──► Azure Container Apps
+                                     ├─ job: monivahti run, every 15 min ──┐
+                                     └─ dashboard (scales to zero) ────────┴─► Neon PostgreSQL
+```
+
+One image does both: `MONIVAHTI_COMMAND=run` (the default) for the scheduled job, `serve` for
+the dashboard. CI builds it on every push, smoke-tests it (the job, the page, the token check)
+and publishes it to ghcr.io from main once all tests pass, PostgreSQL tests included.
+
+**Cost**: Container Apps' Consumption plan has a monthly free grant (180,000 vCPU-seconds,
+360,000 GiB-seconds, 2 million requests); a 0.25-vCPU job every 15 minutes uses roughly a
+tenth of it, and the dashboard costs nothing while nobody is looking at it. Neon's free plan
+gives each project 100 compute-hours a month and 1 GB; its compute sleeps after 5 idle
+minutes, so a run every 15 minutes keeps it awake about a third of the time.
+
+**First time** (about 20 minutes):
+
+1. **Neon**: sign up at neon.com, create a project in an EU region (Frankfurt), and under the
+   compute's settings fix its size at 0.25 CU (min and max), so it can't burn the free hours.
+   Copy the connection string (`postgresql://...?sslmode=require`).
+2. **Image**: after CI's first run on main, make the package public once: GitHub → your
+   profile → Packages → monivahti → Package settings → Change visibility → Public. (The repo
+   is public anyway; this lets Azure pull without a password.)
+3. **Azure**: activate Azure for Students, open portal.azure.com, click the `>_` icon (Cloud
+   Shell, Bash) and run:
+
+   ```bash
+   git clone https://github.com/onniytikka/monivahti && cd monivahti
+   bash deploy/azure.sh setup
+   ```
+   It asks for the Neon URL, the Telegram token and chat ID, and optionally the Gemini key,
+   then prints the dashboard's address and its access token (shown once).
+
+**Later**: `bash deploy/azure.sh update` after pushing (once CI is green), `run` to run the
+job now, `status` for the address and recent runs, `secrets` to change a key. Watches are
+created on the dashboard and saved in Neon; the job runs whatever is saved there.
+
+Why Neon rather than Azure Database for PostgreSQL: Azure's smallest server is free for a
+year and then costs more than everything else combined; Neon's free plan doesn't expire.
+Switching is a different `DATABASE_URL`.
+
 ## Design decisions
 
 - **Plugins are plain functions in a registry.** A new source or notification channel is
@@ -195,7 +239,7 @@ a field optional. A bad spec fails when the watches file loads.
 2. ✅ First real watch: cheap-electricity alerts on [Sähkövahti](https://github.com/onniytikka/sahkovahti)'s `/cheapest`
 3. ✅ Web-page and feed sources; an LLM extractor that fills a validated schema, with an evaluation set
 4. ✅ React + TypeScript dashboard: write, try and save watches; event history; Playwright end-to-end tests
-5. Telegram notifications; scheduled runs on Azure (Container Apps job)
+5. ✅ Telegram notifications; Azure Container Apps + Neon PostgreSQL deployment (script and image ready, first deploy pending)
 
 ## License
 

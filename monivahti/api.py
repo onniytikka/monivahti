@@ -172,9 +172,10 @@ def create_app(
 
 
 def utc(moment: datetime) -> datetime:
-    """SQLite gives times back without their zone; they were stored in UTC, so say so, or the
-    browser would read them as local time."""
-    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+    """Every time the API sends is in UTC. SQLite gives times back without a zone (they were
+    stored in UTC, so say so, or the browser would read them as local time); PostgreSQL gives
+    them in the database session's zone, which differs between servers."""
+    return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment.astimezone(UTC)
 
 
 def run_json(run: Run) -> dict:

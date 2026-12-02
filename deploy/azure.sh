@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# Deploy Monivahti to Azure Container Apps. Meant for Azure Cloud Shell (Bash), which already
+# has the az CLI and is signed in: portal.azure.com -> the >_ icon at the top -> Bash.
+#
+#   bash deploy/azure.sh setup     first time: resource group, environment, job and dashboard
+#   bash deploy/azure.sh update    point both at the image CI built from the latest main
+#   bash deploy/azure.sh secrets   change the database URL, keys or tokens
+#   bash deploy/azure.sh run       start the job once now (instead of waiting for the schedule)
+#   bash deploy/azure.sh status    the dashboard's address and the job's latest runs
+#
+# What it creates (all on the Consumption plan, which has a monthly free grant):
+#   - a Container Apps job that runs `python -m monivahti run` on SCHEDULE (UTC)
+#   - a Container App serving the dashboard over HTTPS; it scales to zero when unused
+# The database is outside Azure (Neon); the image comes from ghcr.io, built by GitHub Actions.
+#
+# Secrets are asked for (input hidden) unless already set as environment variables:
+#   DATABASE_URL        Neon's connection string (postgresql://...?sslmode=require)
+#   TELEGRAM_BOT_TOKEN  from @BotFather;  TELEGRAM_CHAT_ID from `monivahti telegram-setup`
+#   GOOGLE_API_KEY      optional: only watches with the LLM extractor need it
+#   MONIVAHTI_TOKEN     the dashboard's access token; made up for you if empty
+set -euo pipefail
+
+RG=${RG:-monivahti}
+LOCATION=${LOCATION:-northeurope}
+ENVIRONMENT=${ENVIRONMENT:-monivahti-env}
+JOB=${JOB:-monivahti-run}
+APP=${APP:-monivahti-dashboard}
+REPO=${REPO:-onniytikka/monivahti}
+IMAGE=ghcr.io/$REPO
+# Every 15 minutes. Neon's free compute sleeps after 5 idle minutes; running more often than
+# every ~10 minutes would keep it awake around the clock and use up its monthly hours.
+SCHEDULE=${SCHEDULE:-"*/15 * * * *"}
+
+say() { printf '\n== %s\n' "$*"; }
+
+latest_tag() {
+  # The newest commit on main. CI pushes an image tagged with it once the tests pass.
+  git ls-remote "https://github.com/$REPO" refs/heads/main | cut -c1-40
+}
+
+check_image() {
+  # Container Apps pulls without credentials, so the package must be public.
+  local tag=$1 token
+  token=$(curl -fsS "https://ghcr.io/token?scope=repository:$REPO:pull" | sed -E 's/.*"token":"([^"]+)".*/\1/')
+  if ! curl -fsS -o /dev/null -H "Authorization: Bearer $token" \
+    -H "Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.v2+json" \
+    "https://ghcr.io/v2/$REPO/manifests/$tag"; then
+    echo "Can't pull $IMAGE:$tag without signing in. Either CI hasn't finished for that commit,"
+    echo "or the package is private: on GitHub open your profile -> Packages -> monivahti ->"
+    echo "Package settings -> Change visibility -> Public. Then run this again."
+    exit 1
+  fi
+}
+
+prompt() {
+  # prompt NAME TEXT [hidden]: ask for $NAME unless it's already set.
+  local name=$1 text=$2
+  [[ -n ${!name:-} ]] && return
+  if [[ ${3:-} == hidden ]]; then
+    read -rsp "$text: " "${name?}"
+    echo
+  else
+    read -rp "$text: " "${name?}"
+  fi
+}
+
+ask_secrets() {
+  prompt DATABASE_URL "DATABASE_URL (Neon connection string)" hidden
+  prompt TELEGRAM_BOT_TOKEN "TELEGRAM_BOT_TOKEN" hidden
+  prompt TELEGRAM_CHAT_ID "TELEGRAM_CHAT_ID"
+  prompt GOOGLE_API_KEY "GOOGLE_API_KEY (Enter to skip)" hidden
+  prompt MONIVAHTI_TOKEN "MONIVAHTI_TOKEN (Enter to make one)" hidden
+  if [[ -z $MONIVAHTI_TOKEN ]]; then
+    MONIVAHTI_TOKEN=$(openssl rand -hex 24)
+    NEW_TOKEN=1
+  fi
+  for name in DATABASE_URL TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
+    [[ -n ${!name} ]] || { echo "$name is required"; exit 1; }
+  done
+  # Stored as Container Apps secrets; the containers see them as environment variables, and
+  # they never appear in the app's configuration or in this script's output.
+  SECRETS=("database-url=$DATABASE_URL" "telegram-bot-token=$TELEGRAM_BOT_TOKEN"
+    "telegram-chat-id=$TELEGRAM_CHAT_ID" "monivahti-token=$MONIVAHTI_TOKEN")
+  ENV_VARS=("DATABASE_URL=secretref:database-url" "TELEGRAM_BOT_TOKEN=secretref:telegram-bot-token"
+    "TELEGRAM_CHAT_ID=secretref:telegram-chat-id")
+  if [[ -n $GOOGLE_API_KEY ]]; then
+    SECRETS+=("google-api-key=$GOOGLE_API_KEY")
+    ENV_VARS+=("GOOGLE_API_KEY=secretref:google-api-key")
+  fi
+}
+
+show_new_token() {
+  if [[ -n ${NEW_TOKEN:-} ]]; then
+    echo
+    echo "Dashboard token (shown once; keep it in your password manager):"
+    echo "  $MONIVAHTI_TOKEN"
+  fi
+}
+
+setup() {
+  local tag=${TAG:-$(latest_tag)}
+  check_image "$tag"
+  ask_secrets
+
+  say "Azure tools and providers"
+  az extension add --name containerapp --upgrade --only-show-errors -y
+  az provider register --namespace Microsoft.App --wait
+  az provider register --namespace Microsoft.OperationalInsights --wait
+
+  say "Resource group $RG in $LOCATION"
+  # Azure for Students allows only some regions. If this fails with a policy error, rerun with
+  # one it lists, e.g. LOCATION=swedencentral bash deploy/azure.sh setup
+  az group create --name "$RG" --location "$LOCATION" --output none
+
+  say "Container Apps environment (creates a Log Analytics workspace for the logs)"
+  az containerapp env create --name "$ENVIRONMENT" --resource-group "$RG" \
+    --location "$LOCATION" --output none
+
+  say "Scheduled job $JOB: $SCHEDULE (UTC)"
+  # No retries: a retried run could send the same Telegram message twice; the next scheduled
+  # run picks up anything a failed one missed. The timeout keeps runs from overlapping.
+  az containerapp job create --name "$JOB" --resource-group "$RG" \
+    --environment "$ENVIRONMENT" --trigger-type Schedule --cron-expression "$SCHEDULE" \
+    --replica-timeout 600 --replica-retry-limit 0 --parallelism 1 --replica-completion-count 1 \
+    --image "$IMAGE:$tag" --cpu 0.25 --memory 0.5Gi \
+    --secrets "${SECRETS[@]}" --env-vars "${ENV_VARS[@]}" MONIVAHTI_COMMAND=run \
+    --output none
+
+  say "Dashboard $APP"
+  az containerapp create --name "$APP" --resource-group "$RG" --environment "$ENVIRONMENT" \
+    --image "$IMAGE:$tag" --cpu 0.25 --memory 0.5Gi --min-replicas 0 --max-replicas 1 \
+    --ingress external --target-port 8000 \
+    --secrets "${SECRETS[@]}" \
+    --env-vars "${ENV_VARS[@]}" "MONIVAHTI_TOKEN=secretref:monivahti-token" \
+    MONIVAHTI_COMMAND=serve MONIVAHTI_HOST=0.0.0.0 \
+    --output none
+
+  status
+  show_new_token
+}
+
+update() {
+  local tag=${TAG:-$(latest_tag)}
+  check_image "$tag"
+  say "Updating the job and the dashboard to $IMAGE:$tag"
+  az containerapp job update --name "$JOB" --resource-group "$RG" --image "$IMAGE:$tag" --output none
+  az containerapp update --name "$APP" --resource-group "$RG" --image "$IMAGE:$tag" --output none
+  echo "Done. The next scheduled run uses the new image."
+}
+
+secrets() {
+  ask_secrets
+  say "Replacing the secrets of the job and the dashboard"
+  az containerapp job secret set --name "$JOB" --resource-group "$RG" --secrets "${SECRETS[@]}" --output none
+  az containerapp job update --name "$JOB" --resource-group "$RG" --set-env-vars "${ENV_VARS[@]}" --output none
+  az containerapp secret set --name "$APP" --resource-group "$RG" --secrets "${SECRETS[@]}" --output none
+  # A new revision, so the running dashboard picks up the new values.
+  az containerapp update --name "$APP" --resource-group "$RG" \
+    --set-env-vars "${ENV_VARS[@]}" "MONIVAHTI_TOKEN=secretref:monivahti-token" \
+    --revision-suffix "s$(date +%s)" --output none
+  show_new_token
+}
+
+run_now() {
+  az containerapp job start --name "$JOB" --resource-group "$RG" --output none
+  echo "Started. See it with: bash deploy/azure.sh status (a run takes about a minute)."
+}
+
+status() {
+  say "Dashboard"
+  echo "https://$(az containerapp show --name "$APP" --resource-group "$RG" \
+    --query properties.configuration.ingress.fqdn --output tsv)"
+  say "Latest job runs"
+  az containerapp job execution list --name "$JOB" --resource-group "$RG" \
+    --query "[0:5].{started:properties.startTime, status:properties.status}" --output table
+}
+
+case ${1:-} in
+  setup) setup ;;
+  update) update ;;
+  secrets) secrets ;;
+  run) run_now ;;
+  status) status ;;
+  *) sed -n '2,10p' "$0"; exit 2 ;;
+esac

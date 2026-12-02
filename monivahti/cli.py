@@ -37,8 +37,12 @@ def main(argv: list[str] | None = None, http=None) -> int:
         help="show what each watch sees now; store nothing, run no actions",
     )
     serve = commands.add_parser("serve", help="start the dashboard and its API")
-    serve.add_argument("--host", default="127.0.0.1", help="default: this computer only")
-    serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument(
+        "--host",
+        default=os.environ.get("MONIVAHTI_HOST", "127.0.0.1"),
+        help="default: $MONIVAHTI_HOST or 127.0.0.1 (this computer only)",
+    )
+    serve.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")))
     commands.add_parser(
         "telegram-setup", help="find your chat ID (message your bot first) and send a test"
     )
@@ -68,6 +72,9 @@ def main(argv: list[str] | None = None, http=None) -> int:
     except (OSError, ConfigError) as exc:
         parser.exit(2, f"monivahti: {exc}\n")
 
+    if not watches:
+        print("monivahti: no watches (none saved from the dashboard, and no file given)")
+        return 0
     if args.dry_run:
         outcomes = [o for w in watches for o in dry_run(w, http)]
     else:
