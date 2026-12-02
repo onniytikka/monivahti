@@ -43,14 +43,20 @@ latest_tag() {
 
 check_image() {
   # Container Apps pulls without credentials, so the package must be public.
+  [[ -n ${SKIP_IMAGE_CHECK:-} ]] && return
   local tag=$1 token
   token=$(curl -fsS "https://ghcr.io/token?scope=repository:$REPO:pull" | sed -E 's/.*"token":"([^"]+)".*/\1/')
-  if ! curl -fsS -o /dev/null -H "Authorization: Bearer $token" \
-    -H "Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.v2+json" \
+  # Every manifest type an image can have: a registry answers 404 for a type not accepted.
+  if ! curl -fsS -o /dev/null -I -H "Authorization: Bearer $token" \
+    -H "Accept: application/vnd.oci.image.manifest.v1+json" \
+    -H "Accept: application/vnd.oci.image.index.v1+json" \
+    -H "Accept: application/vnd.docker.distribution.manifest.v2+json" \
+    -H "Accept: application/vnd.docker.distribution.manifest.list.v2+json" \
     "https://ghcr.io/v2/$REPO/manifests/$tag"; then
     echo "Can't pull $IMAGE:$tag without signing in. Either CI hasn't finished for that commit,"
     echo "or the package is private: on GitHub open your profile -> Packages -> monivahti ->"
     echo "Package settings -> Change visibility -> Public. Then run this again."
+    echo "(If you're sure it's public and built, skip this check: SKIP_IMAGE_CHECK=1 bash $0 ...)"
     exit 1
   fi
 }
