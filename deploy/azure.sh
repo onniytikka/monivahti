@@ -209,10 +209,16 @@ setup() {
   if [[ -n $mode ]]; then
     echo "  already there ($mode)"
   else
-    # One logs workspace, reused on reruns (creating it again changes nothing).
+    # One logs workspace, reused on reruns, wherever it was first made: logs can live in
+    # another region than the apps.
     say "Log Analytics workspace for the logs"
-    az monitor log-analytics workspace create --resource-group "$RG" \
-      --workspace-name monivahti-logs --location "$LOCATION" --output none
+    if az monitor log-analytics workspace show --resource-group "$RG" \
+      --workspace-name monivahti-logs --output none 2>/dev/null; then
+      echo "  already there"
+    else
+      az monitor log-analytics workspace create --resource-group "$RG" \
+        --workspace-name monivahti-logs --location "$LOCATION" --output none
+    fi
     local logs_id logs_key
     logs_id=$(az monitor log-analytics workspace show --resource-group "$RG" \
       --workspace-name monivahti-logs --query customerId --output tsv)
