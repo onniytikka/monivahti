@@ -26,6 +26,8 @@ set -euo pipefail
 
 RG=${RG:-monivahti}
 LOCATION=${LOCATION:-northeurope}
+# The database can live in another region than the apps, if LOCATION has no capacity for it.
+PG_LOCATION=${PG_LOCATION:-$LOCATION}
 ENVIRONMENT=${ENVIRONMENT:-monivahti-env}
 JOB=${JOB:-monivahti-run}
 APP=${APP:-monivahti-dashboard}
@@ -130,7 +132,7 @@ create_database() {
     # password is random. Burstable B1MS, 32 GB, version 17: the free size. (Burstable has no
     # high availability, so no flag for it; option names for that differ between CLI versions.)
     az postgres flexible-server create --resource-group "$RG" --name "$server" \
-      --location "$LOCATION" --tier Burstable --sku-name Standard_B1ms --storage-size 32 \
+      --location "$PG_LOCATION" --tier Burstable --sku-name Standard_B1ms --storage-size 32 \
       --version 17 \
       --admin-user "$admin" --admin-password "$password" --public-access 0.0.0.0 \
       --yes --output none
