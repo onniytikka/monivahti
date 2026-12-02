@@ -2,7 +2,7 @@
 # Deploy Monivahti to Azure Container Apps. Meant for Azure Cloud Shell (Bash), which already
 # has the az CLI and is signed in: portal.azure.com -> the >_ icon at the top -> Bash.
 #
-#   bash deploy/azure.sh setup     first time: resource group, environment, job and dashboard
+#   bash deploy/azure.sh setup     first time (or again after an interruption): everything
 #   bash deploy/azure.sh update    point both at the image CI built from the latest main
 #   bash deploy/azure.sh secrets   change the database URL, keys or tokens
 #   bash deploy/azure.sh run       start the job once now (instead of waiting for the schedule)
@@ -105,21 +105,39 @@ create_database() {
   # Server names are global (they become <name>.postgres.database.azure.com), so add a piece
   # of the subscription ID to make it yours.
   local server=${PG_SERVER:-monivahti-db-$(az account show --query id --output tsv | cut -c1-8)}
-  local admin=monivahti password
+  local admin=monivahti password state
   # Azure wants three of: upper case, lower case, digits, symbols. Letters and digits only,
   # so the password needs no escaping in the URL.
   password="$(openssl rand -base64 30 | tr -dc 'A-Za-z0-9' | cut -c1-28)Aa1"
-  say "PostgreSQL flexible server $server (B1MS; this takes 5-10 minutes)"
-  # --public-access 0.0.0.0 lets in connections from Azure services only (the Container Apps
-  # have no fixed address without a paid virtual network); TLS is required and the password
-  # is random. Version 17, 32 GB, no high availability: the free size.
-  az postgres flexible-server create --resource-group "$RG" --name "$server" \
-    --location "$LOCATION" --tier Burstable --sku-name Standard_B1ms --storage-size 32 \
-    --version 17 --high-availability Disabled --backup-retention 7 \
-    --admin-user "$admin" --admin-password "$password" --public-access 0.0.0.0 \
-    --yes --output none
-  az postgres flexible-server db create --resource-group "$RG" --server-name "$server" \
-    --database-name monivahti --output none
+  if state=$(az postgres flexible-server show --resource-group "$RG" --name "$server" \
+    --query state --output tsv 2>/dev/null); then
+    # Left from an earlier, interrupted setup. Azure keeps creating a server even when the
+    # shell disconnects, so wait for it; its password was never saved, so set a new one.
+    say "PostgreSQL server $server exists ($state); waiting until it's ready"
+    until [[ $state == Ready ]]; do
+      sleep 20
+      state=$(az postgres flexible-server show --resource-group "$RG" --name "$server" \
+        --query state --output tsv)
+      echo "  $state"
+    done
+    az postgres flexible-server update --resource-group "$RG" --name "$server" \
+      --admin-password "$password" --output none
+  else
+    say "PostgreSQL flexible server $server (B1MS; this takes 5-10 minutes)"
+    # --public-access 0.0.0.0 lets in connections from Azure services only (the Container
+    # Apps have no fixed address without a paid virtual network); TLS is required and the
+    # password is random. Version 17, 32 GB, no high availability: the free size.
+    az postgres flexible-server create --resource-group "$RG" --name "$server" \
+      --location "$LOCATION" --tier Burstable --sku-name Standard_B1ms --storage-size 32 \
+      --version 17 --high-availability Disabled --backup-retention 7 \
+      --admin-user "$admin" --admin-password "$password" --public-access 0.0.0.0 \
+      --yes --output none
+  fi
+  if ! az postgres flexible-server db show --resource-group "$RG" --server-name "$server" \
+    --database-name monivahti --output none 2>/dev/null; then
+    az postgres flexible-server db create --resource-group "$RG" --server-name "$server" \
+      --database-name monivahti --output none
+  fi
   DATABASE_URL="postgresql://$admin:$password@$server.postgres.database.azure.com:5432/monivahti?sslmode=require"
 }
 
@@ -131,7 +149,23 @@ show_new_token() {
   fi
 }
 
+exists() {
+  # exists containerapp env|job|app: is it there already (from an earlier, interrupted run)?
+  local name
+  case $2 in
+    env) name=$ENVIRONMENT ;;
+    job) name=$JOB ;;
+    app) name=$APP ;;
+  esac
+  case $2 in
+    env) az containerapp env show --name "$name" --resource-group "$RG" --output none 2>/dev/null ;;
+    job) az containerapp job show --name "$name" --resource-group "$RG" --output none 2>/dev/null ;;
+    app) az containerapp show --name "$name" --resource-group "$RG" --output none 2>/dev/null ;;
+  esac
+}
+
 setup() {
+  # Safe to run again after an interruption: whatever already exists is reused or updated.
   local tag=${TAG:-$(latest_tag)}
   check_image "$tag"
   ask_secrets
@@ -151,27 +185,49 @@ setup() {
   build_secrets
 
   say "Container Apps environment (creates a Log Analytics workspace for the logs)"
-  az containerapp env create --name "$ENVIRONMENT" --resource-group "$RG" \
-    --location "$LOCATION" --output none
+  if exists containerapp env; then
+    echo "  already there"
+  else
+    az containerapp env create --name "$ENVIRONMENT" --resource-group "$RG" \
+      --location "$LOCATION" --output none
+  fi
 
   say "Scheduled job $JOB: $SCHEDULE (UTC)"
-  # No retries: a retried run could send the same Telegram message twice; the next scheduled
-  # run picks up anything a failed one missed. The timeout keeps runs from overlapping.
-  az containerapp job create --name "$JOB" --resource-group "$RG" \
-    --environment "$ENVIRONMENT" --trigger-type Schedule --cron-expression "$SCHEDULE" \
-    --replica-timeout 600 --replica-retry-limit 0 --parallelism 1 --replica-completion-count 1 \
-    --image "$IMAGE:$tag" --cpu 0.25 --memory 0.5Gi \
-    --secrets "${SECRETS[@]}" --env-vars "${ENV_VARS[@]}" MONIVAHTI_COMMAND=run \
-    --output none
+  if exists containerapp job; then
+    echo "  already there: updating its image and secrets"
+    az containerapp job secret set --name "$JOB" --resource-group "$RG" \
+      --secrets "${SECRETS[@]}" --output none
+    az containerapp job update --name "$JOB" --resource-group "$RG" --image "$IMAGE:$tag" \
+      --set-env-vars "${ENV_VARS[@]}" MONIVAHTI_COMMAND=run --output none
+  else
+    # No retries: a retried run could send the same Telegram message twice; the next
+    # scheduled run picks up anything a failed one missed. The timeout keeps runs apart.
+    az containerapp job create --name "$JOB" --resource-group "$RG" \
+      --environment "$ENVIRONMENT" --trigger-type Schedule --cron-expression "$SCHEDULE" \
+      --replica-timeout 600 --replica-retry-limit 0 --parallelism 1 \
+      --replica-completion-count 1 --image "$IMAGE:$tag" --cpu 0.25 --memory 0.5Gi \
+      --secrets "${SECRETS[@]}" --env-vars "${ENV_VARS[@]}" MONIVAHTI_COMMAND=run \
+      --output none
+  fi
 
   say "Dashboard $APP"
-  az containerapp create --name "$APP" --resource-group "$RG" --environment "$ENVIRONMENT" \
-    --image "$IMAGE:$tag" --cpu 0.25 --memory 0.5Gi --min-replicas 0 --max-replicas 1 \
-    --ingress external --target-port 8000 \
-    --secrets "${SECRETS[@]}" \
-    --env-vars "${ENV_VARS[@]}" "MONIVAHTI_TOKEN=secretref:monivahti-token" \
-    MONIVAHTI_COMMAND=serve MONIVAHTI_HOST=0.0.0.0 \
-    --output none
+  if exists containerapp app; then
+    echo "  already there: updating its image and secrets"
+    az containerapp secret set --name "$APP" --resource-group "$RG" \
+      --secrets "${SECRETS[@]}" --output none
+    az containerapp update --name "$APP" --resource-group "$RG" --image "$IMAGE:$tag" \
+      --set-env-vars "${ENV_VARS[@]}" "MONIVAHTI_TOKEN=secretref:monivahti-token" \
+      MONIVAHTI_COMMAND=serve MONIVAHTI_HOST=0.0.0.0 \
+      --revision-suffix "s$(date +%s)" --output none
+  else
+    az containerapp create --name "$APP" --resource-group "$RG" \
+      --environment "$ENVIRONMENT" --image "$IMAGE:$tag" --cpu 0.25 --memory 0.5Gi \
+      --min-replicas 0 --max-replicas 1 --ingress external --target-port 8000 \
+      --secrets "${SECRETS[@]}" \
+      --env-vars "${ENV_VARS[@]}" "MONIVAHTI_TOKEN=secretref:monivahti-token" \
+      MONIVAHTI_COMMAND=serve MONIVAHTI_HOST=0.0.0.0 \
+      --output none
+  fi
 
   status
   show_new_token
