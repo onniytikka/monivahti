@@ -194,12 +194,33 @@ setup() {
   [[ -n $DATABASE_URL ]] || create_database
   build_secrets
 
-  say "Container Apps environment (creates a Log Analytics workspace for the logs)"
-  if exists containerapp env; then
-    echo "  already there"
+  say "Container Apps environment"
+  # Named explicitly: without --environment-mode, Azure now makes an "express" environment,
+  # which can't run jobs. WorkloadProfiles with its Consumption profile is the standard kind,
+  # still billed per use with the monthly free grant.
+  local mode
+  mode=$(az containerapp env show --name "$ENVIRONMENT" --resource-group "$RG" \
+    --query properties.environmentMode --output tsv 2>/dev/null || true)
+  if [[ $mode == Express ]]; then
+    echo "  an express environment from an earlier try (it can't run jobs): replacing it"
+    az containerapp env delete --name "$ENVIRONMENT" --resource-group "$RG" --yes --output none
+    mode=
+  fi
+  if [[ -n $mode ]]; then
+    echo "  already there ($mode)"
   else
+    # One logs workspace, reused on reruns (creating it again changes nothing).
+    say "Log Analytics workspace for the logs"
+    az monitor log-analytics workspace create --resource-group "$RG" \
+      --workspace-name monivahti-logs --location "$LOCATION" --output none
+    local logs_id logs_key
+    logs_id=$(az monitor log-analytics workspace show --resource-group "$RG" \
+      --workspace-name monivahti-logs --query customerId --output tsv)
+    logs_key=$(az monitor log-analytics workspace get-shared-keys --resource-group "$RG" \
+      --workspace-name monivahti-logs --query primarySharedKey --output tsv)
     az containerapp env create --name "$ENVIRONMENT" --resource-group "$RG" \
-      --location "$LOCATION" --output none
+      --location "$LOCATION" --environment-mode WorkloadProfiles \
+      --logs-workspace-id "$logs_id" --logs-workspace-key "$logs_key" --output none
   fi
 
   say "Scheduled job $JOB: $SCHEDULE (UTC)"
@@ -216,6 +237,7 @@ setup() {
       --environment "$ENVIRONMENT" --trigger-type Schedule --cron-expression "$SCHEDULE" \
       --replica-timeout 600 --replica-retry-limit 0 --parallelism 1 \
       --replica-completion-count 1 --image "$IMAGE:$tag" --cpu 0.25 --memory 0.5Gi \
+      --workload-profile-name Consumption \
       --secrets "${SECRETS[@]}" --env-vars "${ENV_VARS[@]}" MONIVAHTI_COMMAND=run \
       --output none
   fi
@@ -232,6 +254,7 @@ setup() {
   else
     az containerapp create --name "$APP" --resource-group "$RG" \
       --environment "$ENVIRONMENT" --image "$IMAGE:$tag" --cpu 0.25 --memory 0.5Gi \
+      --workload-profile-name Consumption \
       --min-replicas 0 --max-replicas 1 --ingress external --target-port 8000 \
       --secrets "${SECRETS[@]}" \
       --env-vars "${ENV_VARS[@]}" "MONIVAHTI_TOKEN=secretref:monivahti-token" \
