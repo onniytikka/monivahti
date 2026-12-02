@@ -126,10 +126,11 @@ create_database() {
     say "PostgreSQL flexible server $server (B1MS; this takes 5-10 minutes)"
     # --public-access 0.0.0.0 lets in connections from Azure services only (the Container
     # Apps have no fixed address without a paid virtual network); TLS is required and the
-    # password is random. Version 17, 32 GB, no high availability: the free size.
+    # password is random. Burstable B1MS, 32 GB, version 17: the free size. (Burstable has no
+    # high availability, so no flag for it; option names for that differ between CLI versions.)
     az postgres flexible-server create --resource-group "$RG" --name "$server" \
       --location "$LOCATION" --tier Burstable --sku-name Standard_B1ms --storage-size 32 \
-      --version 17 --high-availability Disabled --backup-retention 7 \
+      --version 17 \
       --admin-user "$admin" --admin-password "$password" --public-access 0.0.0.0 \
       --yes --output none
   fi
