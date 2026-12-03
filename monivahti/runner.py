@@ -17,15 +17,30 @@ from monivahti.plugins import get
 from monivahti.store import Event, Run, event_key
 
 # How a run is summarised when its records ended differently: the most important status wins.
-PRIORITY = ["error", "new", "seen", "no_match", "unchanged", "no_data"]
+PRIORITY = ["error", "new", "seen", "no_match", "unchanged", "no_data", "skipped"]
 
 
 @dataclass
 class Outcome:
     watch: str
-    status: str  # new, seen, no_match, unchanged, no_data or error (dry runs: match, no_match)
+    # new, seen, no_match, unchanged, no_data, skipped or error (dry runs: match, no_match)
+    status: str
     reason: str = ""
     record: dict | None = None
+
+
+class Skipped(Exception):
+    """The watch doesn't apply where the user is (its `countries` don't include it)."""
+
+
+def check_country(watch: Watch) -> None:
+    if not watch.countries:
+        return
+    here = location.current()
+    if here is None:
+        raise Skipped(f"only in {', '.join(watch.countries)}, and no location shared yet")
+    if here.get("country") not in watch.countries:
+        raise Skipped(f"only in {', '.join(watch.countries)}; you're in {here.get('country')}")
 
 
 class NoData(Exception):
@@ -83,8 +98,10 @@ def check(watch: Watch, session: Session, http, now: datetime | None = None) -> 
     started = now or datetime.now(UTC)
     fingerprint = None
     try:
+        check_country(watch)
         data = fetch(watch, http)
-        fingerprint = source_hash(data)
+        # With the location: the same nationwide feed means something else in another town.
+        fingerprint = source_hash({"data": data, "location": location.current()})
         last = session.scalars(
             select(Run).where(Run.watch == watch.name).order_by(Run.id.desc()).limit(1)
         ).first()
@@ -99,6 +116,8 @@ def check(watch: Watch, session: Session, http, now: datetime | None = None) -> 
             outcomes = outcomes or [Outcome(watch.name, "no_match", "nothing to extract")]
     except NoData as exc:
         outcomes = [Outcome(watch.name, "no_data", str(exc))]
+    except Skipped as exc:
+        outcomes = [Outcome(watch.name, "skipped", str(exc))]
     except Exception as exc:  # one broken watch must not stop the others; the run says why
         session.rollback()
         fingerprint = None  # a failed run never lets the next one skip as "unchanged"
@@ -199,6 +218,7 @@ def trace_stages(watch: Watch, http, session: Session | None = None) -> dict:
               "error": ""}  # fmt: skip
     stage = "source"
     try:
+        check_country(watch)
         data = fetch(watch, http)
         result["source"] = preview(data)
         stage = "extract"
@@ -213,7 +233,7 @@ def trace_stages(watch: Watch, http, session: Session | None = None) -> dict:
             result["checks"].append(
                 {"record": record, "matched": matched, "reason": reason, "seen": seen}
             )
-    except NoData as exc:
+    except (NoData, Skipped) as exc:  # a skipped watch shows as "not now", with the reason
         result.update(status="no_data", stage=stage, error=str(exc))
     except Exception as exc:
         result.update(status="error", stage=stage, error=f"{type(exc).__name__}: {exc}")

@@ -8,6 +8,7 @@ const STATUS_TEXT: Record<Run['status'], string> = {
   no_match: 'no match',
   unchanged: 'unchanged',
   no_data: 'no data yet',
+  skipped: 'not here',
   error: 'error',
 }
 

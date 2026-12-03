@@ -1,0 +1,12 @@
+# Traffic incidents near you in Spain (DGT; not Catalonia or the Basque Country): accidents,
+# stuck vehicles, objects on the road, fog, closures. Roadworks are left out; add
+# include_roadworks = true to the source to get them too.
+[[watch]]
+name = "traffic-es"
+countries = ["ES"]
+key = ["id"]
+quiet_start = true
+source = { type = "dgt_datex2" }
+extract = { type = "nearby", radius_km = 20 }
+condition = { type = "always" }
+actions = [{ type = "telegram" }]

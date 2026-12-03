@@ -5,7 +5,7 @@ export type Run = {
   id: number
   watch: string
   started_at: string
-  status: 'new' | 'seen' | 'no_match' | 'unchanged' | 'no_data' | 'error'
+  status: 'new' | 'seen' | 'no_match' | 'unchanged' | 'no_data' | 'skipped' | 'error'
   detail: string
 }
 

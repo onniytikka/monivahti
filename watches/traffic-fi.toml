@@ -1,0 +1,11 @@
+# Traffic incidents near you in Finland (Fintraffic): accidents, closures, ferry stops.
+# Paste the keys below (without [[watch]]) into the dashboard's editor.
+[[watch]]
+name = "traffic-fi"
+countries = ["FI"]        # only while your shared location is in Finland
+key = ["id"]              # an incident is one message, however often its text is updated
+quiet_start = true        # don't send what's already going on when the watch starts
+source = { type = "digitraffic" }
+extract = { type = "nearby", radius_km = 20 }
+condition = { type = "always" }
+actions = [{ type = "telegram" }]

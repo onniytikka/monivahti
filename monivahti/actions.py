@@ -32,7 +32,12 @@ def telegram_text(watch, record: dict, reason: str) -> str:
     """Plain text, not Markdown or HTML: record values come from the outside world, and with a
     parse mode a stray * or < would make Telegram reject the message (or format it)."""
     lines = [f"🔔 {watch.name}", reason, ""]
-    lines += [f"{key}: {value}" for key, value in record.items() if value not in (None, "")]
+    # "id" is for telling events apart, not for reading ("GUID50474378").
+    lines += [
+        f"{key}: {value}"
+        for key, value in record.items()
+        if value not in (None, "") and key != "id"
+    ]
     text = "\n".join(lines)
     if len(text) > TELEGRAM_MAX_CHARS:
         text = text[: TELEGRAM_MAX_CHARS - 1] + "…"

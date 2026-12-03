@@ -47,7 +47,8 @@ EXTRACT = 'extract = { type = "fields" }\n'
         (NAMED + EXTRACT, "a: source needs a table"),
         (
             NAMED + 'source = { type = "ftp" }\n' + EXTRACT,
-            "a: source: unknown source plugin 'ftp'; known: feed, http_json, web_page",
+            "a: source: unknown source plugin 'ftp'; known: dgt_datex2, digitraffic, feed, "
+            "http_json, web_page",
         ),
         (
             NAMED

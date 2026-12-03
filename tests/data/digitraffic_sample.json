@@ -1,0 +1,307 @@
+{
+ "type": "FeatureCollection",
+ "dataUpdatedTime": "2026-12-03T08:58:41.023Z",
+ "features": [
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "MultiLineString",
+    "coordinates": [
+     [
+      [
+       25.454309,
+       64.942898
+      ],
+      [
+       25.45429,
+       64.942894
+      ],
+      [
+       25.453486,
+       64.942755
+      ]
+     ],
+     [
+      [
+       25.433668,
+       64.939354
+      ],
+      [
+       25.433296,
+       64.939321
+      ],
+      [
+       25.433132,
+       64.939302
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "situationId": "GUID50474378",
+    "situationType": "traffic announcement",
+    "trafficAnnouncementType": "general",
+    "version": 8,
+    "releaseTime": "2026-12-03T08:58:19.084Z",
+    "versionTime": "2026-12-03T08:58:18.887Z",
+    "announcements": [
+     {
+      "language": "fi",
+      "title": "Tie 815, Oulu, Kempele. Liikennetiedote. ",
+      "location": {
+       "countryCode": 6,
+       "locationTableNumber": 17,
+       "locationTableVersion": "1.11.45",
+       "description": "Tie 815 välillä Maikkula - lentoasema.\nTarkempi paikka: Välillä Vihiluoto, Kempele - Hailuodon kiertoliittymä, Oulu."
+      },
+      "locationDetails": {
+       "roadAddressLocation": {
+        "primaryPoint": {
+         "municipality": "Kempele",
+         "province": "Pohjois-Pohjanmaa",
+         "country": "Suomi",
+         "roadAddress": {
+          "road": 815,
+          "roadSection": 2,
+          "distance": 3551
+         },
+         "alertCLocation": {
+          "locationCode": 9976,
+          "name": "Vihiluoto",
+          "distance": 0
+         }
+        },
+        "secondaryPoint": {
+         "municipality": "Oulu",
+         "province": "Pohjois-Pohjanmaa",
+         "country": "Suomi",
+         "roadAddress": {
+          "road": 815,
+          "roadSection": 3,
+          "distance": 0
+         },
+         "alertCLocation": {
+          "locationCode": 9978,
+          "name": "Hailuodon kiertoliittymä",
+          "distance": 0
+         }
+        },
+        "direction": "pos",
+        "directionDescription": "lentoasema"
+       }
+      },
+      "locationOpenLr": {
+       "binary": "CxIeMS4vQRNWLOwg/JQSZHcN"
+      },
+      "features": [
+       {
+        "name": "Ajokaista suljettu liikenteeltä"
+       },
+       {
+        "name": "Raskaan ajoneuvon nostotyö"
+       },
+       {
+        "name": "Tapahtumapaikalla on käytössä kiertotie"
+       }
+      ],
+      "roadWorkPhases": [],
+      "comment": "Lentoaseman ja Hailuodon suuntaan kiertotie Vihiluodon kautta. ",
+      "timeAndDuration": {
+       "startTime": "2026-12-03T08:55:00.000Z",
+       "estimatedDuration": {
+        "minimum": "PT1H",
+        "maximum": "PT3H",
+        "informal": "1 - 3 tuntia"
+       }
+      },
+      "additionalInformation": "Liikenne- ja kelitiedot verkossa: https://liikennetilanne.fintraffic.fi/",
+      "sender": "Fintraffic Tieliikennekeskus"
+     }
+    ],
+    "contact": {
+     "phone": "02002100",
+     "email": "tampere.liikennekeskus@fintraffic.fi"
+    },
+    "dataUpdatedTime": "2026-12-03T08:58:41.023Z"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     23.083023,
+     60.391993
+    ]
+   },
+   "properties": {
+    "situationId": "GUID50474361",
+    "situationType": "traffic announcement",
+    "trafficAnnouncementType": "general",
+    "version": 9,
+    "releaseTime": "2026-12-02T17:30:38.937Z",
+    "versionTime": "2026-12-03T04:36:13.339Z",
+    "announcements": [
+     {
+      "language": "fi",
+      "title": "Tie 110, Salo. Liikennetiedote. Tilanne jatkuu. ",
+      "location": {
+       "countryCode": 6,
+       "locationTableNumber": 17,
+       "locationTableVersion": "1.11.45",
+       "description": "Tie 110 välillä Salo - Turku, Salo.\nTarkempi paikka: Halikko."
+      },
+      "locationDetails": {
+       "roadAddressLocation": {
+        "primaryPoint": {
+         "municipality": "Salo",
+         "province": "Varsinais-Suomi",
+         "country": "Suomi",
+         "roadAddress": {
+          "road": 110,
+          "roadSection": 26,
+          "distance": 2742
+         },
+         "alertCLocation": {
+          "locationCode": 38497,
+          "name": "Halikko",
+          "distance": 0
+         }
+        },
+        "direction": "both"
+       }
+      },
+      "locationOpenLr": {
+       "binary": "IxBqIyryBw=="
+      },
+      "features": [
+       {
+        "name": "Liikennevalot"
+       },
+       {
+        "name": "Poissa käytöstä"
+       }
+      ],
+      "roadWorkPhases": [],
+      "timeAndDuration": {
+       "startTime": "2026-12-02T17:30:00.000Z"
+      },
+      "additionalInformation": "Liikenne- ja kelitiedot verkossa: https://liikennetilanne.fintraffic.fi/",
+      "sender": "Fintraffic Tieliikennekeskus"
+     }
+    ],
+    "contact": {
+     "phone": "02002100",
+     "email": "turku.liikennekeskus@fintraffic.fi"
+    },
+    "dataUpdatedTime": "2026-12-03T04:36:31.015Z"
+   }
+  },
+  {
+   "type": "Feature",
+   "geometry": {
+    "type": "MultiLineString",
+    "coordinates": [
+     [
+      [
+       22.720628,
+       60.723778
+      ],
+      [
+       22.720629,
+       60.723724
+      ],
+      [
+       22.720629,
+       60.72372
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "situationId": "GUID50473659",
+    "situationType": "traffic announcement",
+    "trafficAnnouncementType": "general",
+    "version": 1,
+    "releaseTime": "2026-11-16T06:03:43.782Z",
+    "versionTime": "2026-11-16T06:03:43.692Z",
+    "announcements": [
+     {
+      "language": "fi",
+      "title": "Tie 2250, Pöytyä. Liikennetiedote. ",
+      "location": {
+       "countryCode": 6,
+       "locationTableNumber": 17,
+       "locationTableVersion": "1.11.45",
+       "description": "Tie 2250 välillä Tarvasjoki - Pöytyä, Pöytyä.\nTarkempi paikka: Paikasta Karhunoja, vaikutusalue 100 m, suuntaan Karhunojantie. Karhunojan silta."
+      },
+      "locationDetails": {
+       "roadAddressLocation": {
+        "primaryPoint": {
+         "municipality": "Pöytyä",
+         "province": "Varsinais-Suomi",
+         "country": "Suomi",
+         "roadAddress": {
+          "road": 2250,
+          "roadSection": 12,
+          "distance": 2431
+         },
+         "alertCLocation": {
+          "locationCode": 42333,
+          "name": "Karhunoja",
+          "distance": 0
+         }
+        },
+        "secondaryPoint": {
+         "municipality": "Pöytyä",
+         "province": "Varsinais-Suomi",
+         "country": "Suomi",
+         "roadAddress": {
+          "road": 2250,
+          "roadSection": 12,
+          "distance": 2307
+         },
+         "alertCLocation": {
+          "locationCode": 42332,
+          "name": "Karhunojantie",
+          "distance": 2306
+         }
+        },
+        "direction": "both"
+       }
+      },
+      "locationOpenLr": {
+       "binary": "CxAoKysubhtwBv95/rUbPbE=",
+       "secondaryBinary": "CxAn7Cst0xt9BgCHAUsbcLEB"
+      },
+      "features": [
+       {
+        "name": "Tie on suljettu liikenteeltä"
+       },
+       {
+        "name": "Tapahtumapaikalla on käytössä kiertotie"
+       },
+       {
+        "name": "Kiertotien kuvaus",
+        "description": "Kiertotie teiden VT 9 ja MT 2254 kautta"
+       }
+      ],
+      "roadWorkPhases": [],
+      "comment": "Siltatyö\nSilta on suljettu liikenteeltä 16.11.-31.12.\n",
+      "timeAndDuration": {
+       "startTime": "2026-11-16T06:01:00.000Z",
+       "endTime": "2026-12-30T22:00:00.000Z"
+      },
+      "additionalInformation": "Liikenne- ja kelitiedot verkossa: https://liikennetilanne.fintraffic.fi/",
+      "sender": "Fintraffic Tieliikennekeskus"
+     }
+    ],
+    "contact": {
+     "phone": "02002100",
+     "email": "turku.liikennekeskus@fintraffic.fi"
+    },
+    "dataUpdatedTime": "2026-11-16T06:04:11.011Z"
+   }
+  }
+ ]
+}

@@ -5,3 +5,8 @@ __pycache__/
 .ruff_cache/
 *.db
 .env
+# traffic samples downloaded for development
+/traffic-*.json
+/traffic-*.xml
+/dgt_sample.xml
+/digitraffic_sample.json

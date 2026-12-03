@@ -35,13 +35,16 @@ Built-in plugins so far:
 | source | `feed` | RSS 2.0 or Atom: `{title, items: [{title, link, id, published, summary}]}`; parsed with defusedxml |
 | extract | `fields` | `{name = "dotted.path.0.to.value"}` → a flat record; with `each = "items"`, one record per item |
 | extract | `llm` | an LLM fills fields you define (`"number?: ticket price in euros"`); validated by Pydantic |
+| source | `digitraffic`, `dgt_datex2` | Finnish and Spanish traffic incidents, in one shape |
+| extract | `nearby` | incidents within `radius_km` of your location, nearest first |
 | extract | `weather_signals` | Open-Meteo daily data → weather worth a message (rain after a dry week, sharp changes, storms); thresholds adjustable |
 | condition | `always` | every record matters: with de-duplication, "tell me when it changes" |
 | condition | `compare` | `field`, `op` (`<` `<=` `>` `>=` `==` `!=`), `value` |
 | action | `log` | print the match |
 | action | `telegram` | send the match to Telegram (see below); `chat_id` optional |
 
-A watch's `key = ["field", ...]` makes only those fields decide whether a record is new (by
+A watch's `countries = ["FI"]` runs it only while your shared location is in one of them
+(otherwise its runs say "not here"). A watch's `key = ["field", ...]` makes only those fields decide whether a record is new (by
 default, all of them). A watch with `quiet_start = true` stores what matches on its first run without acting, so a
 new feed watch doesn't send a message for every old post.
 
@@ -107,6 +110,15 @@ strong gusts, for today and the next two days. Its `key = ["signal", "date", "pl
 same rain on the same day one message, however the forecast's millimetres change; moving to
 another town starts afresh. The place name comes from OpenStreetMap's Nominatim, asked once
 per move.
+
+Traffic works the same way: `watches/traffic-fi.toml` (Fintraffic's announcements through
+Digitraffic) and `watches/traffic-es.toml` (the DGT's DATEX II feed, all of Spain except
+Catalonia and the Basque Country) message you about incidents within `radius_km` of you:
+accidents, closures, stuck vehicles, fog. Roadworks are left out: there are hundreds and they
+last for months. Each watch has `countries`, so in Marbella the Finnish one shows "not here"
+and isn't even fetched, and `key = ["id"]`, so an incident is one message however often it's
+updated. For an incident along a long stretch (fog over 200 km), the message names the end
+near you.
 
 ## Telegram
 

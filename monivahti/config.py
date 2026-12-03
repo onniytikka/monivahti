@@ -34,6 +34,8 @@ class Watch:
     # The record fields that identify an event; all of them if empty. Needed when a record
     # carries values that change between runs (a forecast's amounts) but means the same thing.
     key: tuple[str, ...] = ()
+    # Run only while the user's shared location is in one of these countries (ISO codes, "FI").
+    countries: tuple[str, ...] = ()
 
 
 class ConfigError(ValueError):
@@ -69,7 +71,19 @@ def parse_watch(raw: dict, index: int) -> Watch:
     key = raw.get("key", [])
     if not isinstance(key, list) or not all(isinstance(k, str) and k for k in key):
         raise ConfigError(f"{name}: key must be a list of field names")
-    return Watch(name=name, actions=actions, quiet_start=quiet_start, key=tuple(key), **stages)
+    countries = raw.get("countries", [])
+    if not isinstance(countries, list) or not all(
+        isinstance(c, str) and len(c) == 2 for c in countries
+    ):
+        raise ConfigError(f'{name}: countries must be a list of two-letter codes, e.g. ["FI"]')
+    return Watch(
+        name=name,
+        actions=actions,
+        quiet_start=quiet_start,
+        key=tuple(key),
+        countries=tuple(c.upper() for c in countries),
+        **stages,
+    )
 
 
 def load_watches(path: Path) -> list[Watch]:
